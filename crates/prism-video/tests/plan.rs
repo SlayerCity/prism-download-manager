@@ -194,7 +194,7 @@ fn subtitle_sidecars_do_not_request_embedding_on_either_route() {
     let o = OutputOptions {
         embed_subtitles: false,
         write_subtitles: true,
-        sub_langs: vec!["en".into()],
+        sub_langs: vec!["en*".into()],
         ..opts()
     };
     let ctx = RequestContext::default();
@@ -207,6 +207,12 @@ fn subtitle_sidecars_do_not_request_embedding_on_either_route() {
     let job = plan_ytdlp(&v, c, &o, &ctx, 8, "test".into());
     assert!(job.args.iter().any(|arg| arg == "--write-subs"));
     assert!(!job.args.iter().any(|arg| arg == "--embed-subs"));
+    assert!(job.args.iter().any(|arg| arg == "--no-embed-subs"));
+    assert!(
+        job.args
+            .windows(2)
+            .any(|args| args == ["--sub-langs", "(?i)en(-.*)?"])
+    );
 }
 
 #[test]
@@ -396,6 +402,10 @@ fn subtitle_language_matching() {
     assert!(lang_matches("en", "en-US"));
     assert!(!lang_matches("en", "eng"));
     assert!(lang_matches("en.*", "en-GB"));
+    assert!(lang_matches(" EN* ", "en-GB"));
+    assert!(lang_matches("en*", "en"));
+    assert!(!lang_matches("en*", "eng"));
+    assert!(!lang_matches("en*", "el"));
     assert!(lang_matches("all", "xx"));
     assert!(!lang_matches("-live_chat", "live_chat"));
     let v = video("synthetic_hdr.json");
@@ -406,6 +416,23 @@ fn subtitle_language_matching() {
     );
     let picked = select_subtitles(&v.subtitles, &["de".into(), "fr".into()], false);
     assert!(picked.is_empty());
+    let auto_track = prism_video::model::SubtitleTrack {
+        lang: "en-orig".into(),
+        auto: true,
+        ..v.subtitles[0].clone()
+    };
+    let manual_variant = prism_video::model::SubtitleTrack {
+        lang: "en-GB".into(),
+        auto: false,
+        ..v.subtitles[0].clone()
+    };
+    let tracks = [auto_track, manual_variant];
+    let langs = [" EN* ".into()];
+    assert_eq!(select_subtitles(&tracks, &langs, true)[0].lang, "en-GB");
+    assert_eq!(
+        select_subtitles(&tracks[..1], &langs, true)[0].lang,
+        "en-orig"
+    );
 }
 
 #[test]

@@ -229,7 +229,19 @@ pub(crate) fn stream_headers(
     h
 }
 
-/// `en` matches `en`, `en-US`, `en-GB`; `en.*` is a prefix pattern; `all` matches every manual track.
+/// Recognize the short wildcard spelling users enter (such as `en*`), without
+/// changing explicit regex patterns passed through to yt-dlp.
+fn simple_language_wildcard(pattern: &str) -> Option<&str> {
+    let base = pattern.strip_suffix('*')?;
+    (!base.is_empty()
+        && base.split('-').all(|segment| {
+            !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_alphanumeric())
+        }))
+    .then_some(base)
+}
+
+/// `en` and `en*` match `en`, `en-US`, `en-GB`; `en.*` is a prefix pattern;
+/// `all` matches every manual track.
 pub fn lang_matches(pattern: &str, lang: &str) -> bool {
     let p = pattern.trim();
     if p.is_empty() || p.starts_with('-') {
@@ -241,6 +253,7 @@ pub fn lang_matches(pattern: &str, lang: &str) -> bool {
     if let Some(prefix) = p.strip_suffix(".*") {
         return lang.starts_with(prefix);
     }
+    let p = simple_language_wildcard(p).unwrap_or(p);
     lang.eq_ignore_ascii_case(p)
         || lang
             .to_ascii_lowercase()
@@ -265,7 +278,10 @@ pub fn select_subtitles<'a>(
         } else if auto && p != "all" {
             // Auto captions: only the base language itself (YouTube offers ~100 machine
             // translations); fall back to the untranslated `<lang>-orig` track.
-            let base = p.trim_end_matches(".*").to_ascii_lowercase();
+            let p = p.trim();
+            let base = simple_language_wildcard(p)
+                .unwrap_or_else(|| p.trim_end_matches(".*"))
+                .to_ascii_lowercase();
             let orig = format!("{base}-orig");
             tracks
                 .iter()
@@ -670,7 +686,19 @@ pub fn plan_ytdlp(
         && (opts.embed_subtitles || opts.write_subtitles)
         && !opts.sub_langs.is_empty()
     {
-        push(&mut a, &["--sub-langs", &opts.sub_langs.join(",")]);
+        let langs = opts
+            .sub_langs
+            .iter()
+            .map(|pattern| {
+                let pattern = pattern.trim();
+                match simple_language_wildcard(pattern) {
+                    Some(base) => format!("(?i){base}(-.*)?"),
+                    None => pattern.to_owned(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        push(&mut a, &["--sub-langs", &langs]);
         if opts.write_subtitles {
             a.push("--write-subs".into());
         }
@@ -679,6 +707,8 @@ pub fn plan_ytdlp(
         }
         if opts.embed_subtitles {
             a.push("--embed-subs".into());
+        } else {
+            a.push("--no-embed-subs".into());
         }
     }
     let thumb_embeddable = !audio_only && choice.container != Container::Webm
