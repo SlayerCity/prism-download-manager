@@ -235,6 +235,10 @@ async fn scan_and_publish(
 ) -> Result<PathBuf> {
     use crate::antivirus::{ScanResult, scan};
     use std::os::unix::fs::MetadataExt;
+    ensure!(
+        fs::symlink_metadata(staged).await?.is_dir(),
+        "Gallery output is not a regular directory"
+    );
     let mut pending = vec![staged.to_owned()];
     let mut files = Vec::new();
     let mut total = 0;
@@ -437,6 +441,13 @@ mod tests {
         );
         assert!(!output.exists());
         cfg.command = "/bin/true".into();
+        let linked_root = private.path().join("linked-gallery");
+        std::os::unix::fs::symlink(&staged, &linked_root).unwrap();
+        let err = scan_and_publish(&linked_root, root.path(), &cfg, Duration::from_secs(10))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("not a regular directory"));
+        assert!(!root.path().join("linked-gallery").exists());
         std::os::unix::fs::symlink(staged.join("test.jpg"), staged.join("link")).unwrap();
         assert!(
             scan_and_publish(&staged, root.path(), &cfg, Duration::from_secs(10))
@@ -504,6 +515,70 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("scanning failed"));
         assert!(!output.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires clamscan in PATH"]
+    async fn clamscan_gates_gallery_publication_with_inert_local_signature() {
+        use crate::settings::{Antivirus, AntivirusKind};
+        let root = tempfile::tempdir().unwrap();
+        let stage = private_stage(root.path()).unwrap();
+        let staged = stage.path().join("gallery");
+        let output = root.path().join("gallery");
+        let database = root.path().join("fixture.ndb");
+        let marker = b"PRISM_GALLERY_TEST_MARKER_NOT_MALWARE";
+        fs::write(
+            &database,
+            format!("Prism.Gallery.Test:0:*:{}\n", hex::encode(marker)),
+        )
+        .await
+        .unwrap();
+        fs::create_dir(&staged).await.unwrap();
+        let file = staged.join("fixture.txt");
+        fs::write(&file, marker).await.unwrap();
+        let cfg = Antivirus {
+            enabled: true,
+            kind: AntivirusKind::Custom,
+            command: "clamscan".into(),
+            args: format!(
+                r#"--no-summary --database="{}" {{file}}"#,
+                database.display()
+            ),
+            extensions: Vec::new(),
+            ..Antivirus::default()
+        };
+        let err = scan_and_publish(&staged, root.path(), &cfg, Duration::from_secs(20))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("detected a threat"), "{err:#}");
+        assert!(!output.exists());
+        fs::write(&file, b"ordinary clean gallery fixture")
+            .await
+            .unwrap();
+        assert_eq!(
+            scan_and_publish(&staged, root.path(), &cfg, Duration::from_secs(20))
+                .await
+                .unwrap(),
+            output
+        );
+        assert_eq!(
+            fs::read(output.join("fixture.txt")).await.unwrap(),
+            b"ordinary clean gallery fixture"
+        );
+    }
+
+    #[test]
+    fn gallery_policy_rejects_fallback_pool_even_in_direct_mode() {
+        use crate::settings::{ProxyMode, Settings};
+        let mut settings = Settings::default();
+        settings.proxy.mode = ProxyMode::None;
+        settings.antivirus.enabled = false;
+        assert!(ensure_direct(&settings).is_ok());
+        assert!(ensure_allowed(&settings).is_ok());
+        settings.proxy.fallback_proxies = vec!["http://proxy.example:8080".into()];
+        assert!(ensure_direct(&settings).is_err());
+        assert!(ensure_allowed(&settings).is_err());
     }
 
     #[test]

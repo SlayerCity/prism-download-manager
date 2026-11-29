@@ -224,8 +224,8 @@ fn fake_ytdlp(dir: &Path, fixture: &str) -> PathBuf {
     }
 }
 
-/// A core whose yt-dlp is the fake above (and whose other video tools exist), so nothing is
-/// downloaded from the internet.
+/// Use the fake yt-dlp above for probing and downloading. Disable acceleration so fixture
+/// stream URLs are never fetched and the test can assert the actual yt-dlp arguments.
 async fn core_with_fake_tools(dir: &Path, fixture: &str) -> Core {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -239,7 +239,7 @@ async fn core_with_fake_tools(dir: &Path, fixture: &str) -> Core {
     std::fs::write(bin.join(format!("ffprobe{suffix}")), b"").unwrap();
     let core = core_in(dir).await;
     core.update_settings(
-        &json!({"video": {"ytdlpPath": ytdlp, "ffmpegPath": ffmpeg, "autoUpdate": false}}),
+        &json!({"video": {"ytdlpPath": ytdlp, "ffmpegPath": ffmpeg, "autoUpdate": false, "accelerate": false}}),
     )
     .unwrap();
     core
@@ -292,7 +292,7 @@ async fn the_quality_list_is_for_the_container_set_in_settings() {
 async fn a_playlist_video_without_a_title_is_named_once_its_page_is_read() {
     let tmp = tempfile::tempdir().unwrap();
     let core = core_with_fake_tools(tmp.path(), "youtube_bbb.json").await;
-    core.update_settings(&json!({"video": {"numberPlaylistVideos": true, "accelerate": false}}))
+    core.update_settings(&json!({"video": {"numberPlaylistVideos": true}}))
         .unwrap();
     let mut rx = core.subscribe();
     let items = core
