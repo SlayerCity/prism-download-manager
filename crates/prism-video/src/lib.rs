@@ -474,7 +474,7 @@ impl VideoService {
         a.extend(job.args.iter().cloned());
         a.extend(o.extra_ytdlp_args.iter().cloned());
         a.push("--".into());
-        a.push(job.url.clone());
+        a.push(probe::extractor_url(&job.url));
         a
     }
 

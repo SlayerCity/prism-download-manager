@@ -95,6 +95,38 @@ pub fn context_args(
     a
 }
 
+/// Use the standard Bilibili watch path for localized English links, which yt-dlp's
+/// BiliBili extractor otherwise treats as generic pages. Keep the origin and query
+/// (including `p=` for multipart videos) unchanged.
+pub(crate) fn extractor_url(input: &str) -> String {
+    let Ok(mut url) = url::Url::parse(input) else {
+        return input.into();
+    };
+    if !matches!(url.scheme(), "http" | "https")
+        || !matches!(url.host_str(), Some("bilibili.com" | "www.bilibili.com"))
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return input.into();
+    }
+    let Some(path) = url.path().strip_prefix("/en/video/") else {
+        return input.into();
+    };
+    let id = path.trim_end_matches('/');
+    let valid = id
+        .strip_prefix("BV")
+        .is_some_and(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric()))
+        || id
+            .strip_prefix("av")
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()));
+    if !valid {
+        return input.into();
+    }
+    url.set_path(&format!("/video/{path}"));
+    url.into()
+}
+
 /// Probe-specific arguments (`-J`, flat playlists).
 pub fn probe_args(url: &str, ctx: &RequestContext) -> Vec<String> {
     vec![
@@ -107,7 +139,7 @@ pub fn probe_args(url: &str, ctx: &RequestContext) -> Vec<String> {
             "--no-playlist".into()
         },
         "--".into(),
-        url.into(),
+        extractor_url(url),
     ]
 }
 
@@ -395,6 +427,29 @@ fn summarizes_python_runtime_crash_instead_of_traceback_footer() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn localized_bilibili_switches_to_the_watch_path_only() {
+        let localized = "https://www.bilibili.com/en/video/BV1tQ4u6CEM7/?p=2#comment";
+        let watch = "https://www.bilibili.com/video/BV1tQ4u6CEM7/?p=2#comment";
+        assert_eq!(super::extractor_url(localized), watch);
+        assert_eq!(
+            super::extractor_url("https://bilibili.com/en/video/av1234"),
+            "https://bilibili.com/video/av1234"
+        );
+        for unchanged in [
+            watch,
+            "https://www.bilibili.com.example.org/en/video/BVabc",
+            "https://www.bilibili.com:8443/en/video/BVabc",
+            "https://user@www.bilibili.com/en/video/BVabc",
+            "https://www.bilibili.com/en/video/BVabc/extra",
+            "https://www.bilibili.com/en/video/BV%2Fabc",
+            "https://www.bilibili.com/en/video/avxyz",
+            "https://www.bilibili.com/en/bangumi/play/ep123",
+        ] {
+            assert_eq!(super::extractor_url(unchanged), unchanged);
+        }
+    }
+
     use super::*;
 
     #[test]
