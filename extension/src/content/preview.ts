@@ -38,13 +38,21 @@ function sameOriginSource(raw: string, doc: Document): URL | null {
   } catch { return null; }
 }
 
-/** Read a frame already decoded by the active page, without fetching or starting playback. */
+/** Use a decoded frame or poster already in the active page, without fetching or starting playback. */
 export function localPreview(raw: string, doc: Document = document) {
   const source = sameOriginSource(raw, doc);
   if (!source) return null;
-  const video = Array.from(doc.querySelectorAll('video')).find((v) => v.currentSrc === source.href && v.readyState >= 2);
-  if (!video || !video.videoWidth || !video.videoHeight) return null;
-  const preview = frameOf(video, video.videoWidth, video.videoHeight, doc);
+  const video = Array.from(doc.querySelectorAll('video')).slice(0, 256).find((v) => v.currentSrc === source.href);
+  if (!video) return null;
+  let preview = video.readyState >= 2 && video.videoWidth && video.videoHeight
+    ? frameOf(video, video.videoWidth, video.videoHeight, doc) : null;
+  if (!preview && video.poster) {
+    // Reuse the poster only if the page has also decoded it as an image.
+    const poster = sameOriginSource(video.poster, doc);
+    const image = poster && Array.from(doc.querySelectorAll('img')).slice(0, 256).find((img) =>
+      img.complete && img.naturalWidth > 0 && img.naturalHeight > 0 && img.currentSrc === poster.href);
+    if (image) preview = frameOf(image, image.naturalWidth, image.naturalHeight, doc);
+  }
   if (!preview) return null;
   return Number.isFinite(video.duration) && video.duration > 0 ? { ...preview, duration: video.duration } : preview;
 }

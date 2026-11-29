@@ -1,3 +1,4 @@
+import { audioPreviewUrl } from './audio-preview';
 import { api, sendInternal } from '../shared/api';
 import { icons, prismMark } from '../shared/icons';
 import { type MediaItem, humanSize } from '../shared/media';
@@ -68,6 +69,7 @@ function mediaMeta(m: MediaItem): string {
 
 function render(): void {
   if (!state) return;
+  stopAudioPreview();
   const { connection, media, state: st } = state;
   const capturing = st.settings.captureEnabled && !st.paused;
   app.innerHTML = `
@@ -96,6 +98,7 @@ function render(): void {
                   <span class="kind">${kindIcon(m)}</span>
                   <span class="tx"><span class="name" title="${esc(m.url)}">${esc(m.name)}</span><span class="meta">${esc(mediaMeta(m))}</span></span>
                   ${m.kind === 'video' && state?.tabUrl && samePreviewOrigin(m.url, state.tabUrl) ? `<button class="btn" data-act="preview" data-key="${esc(m.key)}" aria-label="Preview video" aria-expanded="false">${icons.film(14)}</button>` : ''}
+                  ${m.kind === 'audio' && state?.tabUrl && audioPreviewUrl(m.url, state.tabUrl) ? `<button class="btn" data-act="preview-audio" data-key="${esc(m.key)}" aria-pressed="false" title="Play an anonymous audio preview">Play</button>` : ''}
                   <button class="btn" data-act="media" data-key="${esc(m.key)}">${icons.download(14)}Download</button>
                 </div>`,
               )
@@ -191,7 +194,7 @@ async function showPreview(button: HTMLButtonElement): Promise<void> {
     const result = await api.tabs.sendMessage(tabId, { kind: 'localMediaPreview', url: media.url }, { frameId: 0 }) as { frame?: string; width?: number; height?: number; duration?: number } | null;
     if (!button.isConnected) return;
     if (!result?.frame || result.frame.length > 96 * 1024 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(result.frame)) {
-      toast('No loaded frame available for this video');
+      toast('No loaded preview available for this video');
       return;
     }
     app.querySelector('.media-preview')?.remove();
@@ -200,7 +203,7 @@ async function showPreview(button: HTMLButtonElement): Promise<void> {
     preview.className = 'media-preview';
     const image = document.createElement('img');
     image.src = result.frame;
-    image.alt = 'Current video frame';
+    image.alt = 'Video preview';
     preview.append(image);
     if (result.width && result.height) preview.append(` ${result.width} × ${result.height}`);
     if (result.duration && Number.isFinite(result.duration)) {
@@ -209,7 +212,7 @@ async function showPreview(button: HTMLButtonElement): Promise<void> {
     }
     row.append(preview);
     button.setAttribute('aria-expanded', 'true');
-  } catch { toast('No loaded frame available for this video'); }
+  } catch { toast('No loaded preview available for this video'); }
   finally { button.disabled = false; }
 }
 
@@ -238,9 +241,48 @@ async function showLoadedImages(button: HTMLButtonElement): Promise<void> {
   finally { button.disabled = false; }
 }
 
+let audioPreview: { audio: HTMLAudioElement; button: HTMLButtonElement } | null = null;
+
+function stopAudioPreview(): void {
+  const current = audioPreview;
+  if (!current) return;
+  audioPreview = null;
+  current.audio.pause();
+  current.audio.removeAttribute('src');
+  current.audio.load();
+  current.button.textContent = 'Play';
+  current.button.setAttribute('aria-pressed', 'false');
+}
+
+function playAudioPreview(button: HTMLButtonElement): void {
+  if (audioPreview?.button === button) { stopAudioPreview(); return; }
+  const media = state?.media.find((m) => m.key === button.dataset.key);
+  const url = media?.kind === 'audio' && state?.tabUrl ? audioPreviewUrl(media.url, state.tabUrl) : null;
+  if (!url) return;
+  stopAudioPreview();
+  const audio = document.createElement('audio');
+  audio.crossOrigin = 'anonymous';
+  audio.preload = 'none';
+  audioPreview = { audio, button };
+  const failed = () => {
+    if (audioPreview?.audio !== audio) return;
+    stopAudioPreview();
+    toast('This audio can’t be previewed anonymously');
+  };
+  audio.addEventListener('error', failed, { once: true });
+  audio.addEventListener('ended', () => { if (audioPreview?.audio === audio) stopAudioPreview(); }, { once: true });
+  audio.src = url;
+  button.textContent = 'Stop';
+  button.setAttribute('aria-pressed', 'true');
+  void audio.play().catch(failed);
+}
+
+window.addEventListener('pagehide', stopAudioPreview);
+
 app.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (el?.dataset.act === 'preview' && e.isTrusted) void showPreview(el as HTMLButtonElement);
+  else if (el?.dataset.act === 'preview-audio' && e.isTrusted) playAudioPreview(el as HTMLButtonElement);
   else if (el?.dataset.act === 'preview-images' && e.isTrusted) void showLoadedImages(el as HTMLButtonElement);
   else if (el && !el.dataset.act?.startsWith('preview')) void act(el);
 });

@@ -18,6 +18,19 @@ describe('popup local preview', () => {
     expect([canvas.width, canvas.height]).toEqual([240, 135]);
     expect(draw).toHaveBeenCalledWith(video, 0, 0, 240, 135);
   });
+  it('uses an already decoded same-origin poster when a video has no decoded frame', () => {
+    const { doc, query, draw, video } = fixture(1);
+    const poster = 'https://example.org/poster.jpg';
+    const image = { currentSrc: poster, complete: true, naturalWidth: 640, naturalHeight: 480 };
+    Object.assign(video, { poster });
+    query.mockImplementation((selector?: string) => (selector === 'img' ? [image] : [video]) as unknown as ReturnType<typeof query>);
+    expect(localPreview(url, doc)).toEqual({ frame, width: 640, height: 480 });
+    expect(draw).toHaveBeenCalledWith(image, 0, 0, 240, 180);
+    draw.mockClear();
+    Object.assign(video, { poster: 'https://other.example/poster.jpg' });
+    expect(localPreview(url, doc)).toBeNull();
+    expect(draw).not.toHaveBeenCalled();
+  });
   it('does not access cross-origin or unloaded video and falls back for origin-unclean frames', () => {
     const { doc, query, draw } = fixture(1);
     expect(localPreview('https://other.example/video.mp4', doc)).toBeNull();
@@ -27,7 +40,6 @@ describe('popup local preview', () => {
     expect(localPreview(url, fixture(2, () => { throw new Error('SecurityError'); }).doc)).toBeNull();
   });
 });
-
 
 describe('loaded page image previews', () => {
   it('skips duplicate, cross-origin, unloaded, and tiny images without fetching', () => {
