@@ -6,7 +6,12 @@ use std::{
     process::Stdio,
     time::Duration,
 };
-use tokio::{fs, io::AsyncWriteExt, process::Command, sync::Mutex};
+use tokio::{
+    fs,
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::Command,
+    sync::Mutex,
+};
 use url::{Host, Url};
 
 const VERSION: &str = "1.32.21";
@@ -134,7 +139,7 @@ async fn managed_binary(root: &Path, asset: &Asset) -> Result<PathBuf> {
     Ok(final_path)
 }
 
-fn ensure_direct(settings: &crate::settings::Settings) -> Result<()> {
+pub(crate) fn ensure_direct(settings: &crate::settings::Settings) -> Result<()> {
     ensure!(
         settings.proxy.mode == crate::settings::ProxyMode::None
             && settings.proxy.fallback_proxies.is_empty(),
@@ -233,52 +238,11 @@ async fn scan_and_publish(
     cfg: &crate::settings::Antivirus,
     scan_budget: Duration,
 ) -> Result<PathBuf> {
-    use crate::antivirus::{ScanResult, scan};
-    use std::os::unix::fs::MetadataExt;
-    ensure!(
-        fs::symlink_metadata(staged).await?.is_dir(),
-        "Gallery output is not a regular directory"
-    );
-    let mut pending = vec![staged.to_owned()];
-    let mut files = Vec::new();
-    let mut total = 0;
-    while let Some(dir) = pending.pop() {
-        let mut entries = fs::read_dir(dir).await?;
-        while let Some(entry) = entries.next_entry().await? {
-            total += 1;
-            ensure!(total <= 2048, "Gallery output has too many paths to scan");
-            let ty = entry.file_type().await?;
-            if ty.is_dir() {
-                pending.push(entry.path());
-            } else {
-                let meta = fs::symlink_metadata(entry.path()).await?;
-                ensure!(
-                    ty.is_file() && meta.is_file() && meta.nlink() == 1,
-                    "Gallery output has an unsupported file type"
-                );
-                files.push(entry.path());
-            }
-        }
-    }
+    let files = scan_gallery(staged, cfg, scan_budget).await?;
     ensure!(
         !files.is_empty(),
         "gallery-dl did not find downloadable files"
     );
-    let deadline = tokio::time::Instant::now() + scan_budget;
-    for file in files {
-        let result = tokio::time::timeout_at(deadline, scan(cfg, &file))
-            .await
-            .context("Gallery files were not published: antivirus scanning timed out")?;
-        match result {
-            ScanResult::Clean | ScanResult::Skipped => {}
-            ScanResult::Infected { .. } => {
-                bail!("Gallery files were not published: the scanner detected a threat")
-            }
-            ScanResult::Error { .. } => {
-                bail!("Gallery files were not published: antivirus scanning failed")
-            }
-        }
-    }
     let output = destination.join(
         staged
             .file_name()
@@ -339,8 +303,27 @@ pub(crate) async fn download_locked(
     } else {
         fs::create_dir(&output).await?;
     }
+    let binary = binary;
+    run_binary(
+        &url,
+        &binary,
+        &output,
+        archive.as_deref(),
+        subscription.is_none(),
+    )
+    .await?;
+    Ok(output)
+}
+
+async fn run_binary(
+    url: &Url,
+    binary: &Path,
+    output: &Path,
+    archive: Option<&Path>,
+    require_files: bool,
+) -> Result<()> {
     let mut command = Command::new(binary);
-    if let Some(archive) = &archive {
+    if let Some(archive) = archive {
         command.arg("--download-archive").arg(archive);
     }
     command
@@ -352,10 +335,10 @@ pub(crate) async fn download_locked(
             "1-100",
             "--destination",
         ])
-        .arg(&output)
+        .arg(output)
         .arg("--")
         .arg(url.as_str())
-        .current_dir(&output)
+        .current_dir(output)
         .env_clear()
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -372,12 +355,11 @@ pub(crate) async fn download_locked(
     let result = tokio::time::timeout(Duration::from_secs(600), command.status()).await;
     match result {
         Ok(Ok(status)) if status.success() => {
-            if subscription.is_none() && fs::read_dir(&output).await?.next_entry().await?.is_none()
-            {
-                let _ = fs::remove_dir(&output).await;
+            if require_files && fs::read_dir(output).await?.next_entry().await?.is_none() {
+                let _ = fs::remove_dir(output).await;
                 bail!("gallery-dl did not find downloadable files");
             }
-            Ok(output)
+            Ok(())
         }
         _ => {
             // Never discard partial files. Surface their location without logging a URL.
@@ -387,6 +369,247 @@ pub(crate) async fn download_locked(
             )
         }
     }
+}
+
+/// Run a scheduled gallery with antivirus enabled using a private candidate archive. The
+/// candidate archive is committed only after clean files have been published. If publication
+/// succeeds but the archive rename is interrupted, the next run may fetch duplicates; merge
+/// accepts only byte-identical already-published files, so it cannot overwrite them or suppress
+/// an unscanned download permanently.
+#[cfg(target_os = "linux")]
+pub(crate) async fn download_scheduled_scanned(
+    input: &str,
+    destination: &Path,
+    archive_root: &Path,
+    id: uuid::Uuid,
+    cfg: &crate::settings::Antivirus,
+) -> Result<()> {
+    use crate::settings::AntivirusKind;
+    ensure!(cfg.enabled, "Gallery scanning is not enabled");
+    ensure!(
+        cfg.kind != AntivirusKind::Custom
+            || crate::antivirus::split_args(&cfg.args)
+                .iter()
+                .any(|arg| arg.contains("{file}")),
+        "The custom antivirus arguments must include {file}",
+        file = "{file}"
+    );
+    let url = public_gallery(input)?;
+    let asset = asset().context("Prism has no managed gallery-dl binary for this platform")?;
+    ensure!(destination.is_absolute(), "Choose a destination folder");
+    let resolved_destination = fs::canonicalize(destination)
+        .await
+        .context("The selected folder is not available")?;
+    ensure!(
+        resolved_destination == destination,
+        "The selected folder has changed; choose it again"
+    );
+    let destination = resolved_destination;
+    let output = destination.join(format!("Prism gallery {}", id.simple()));
+    match fs::create_dir(&output).await {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e.into()),
+    }
+    ensure!(
+        fs::symlink_metadata(&output).await?.is_dir() && fs::canonicalize(&output).await? == output,
+        "The gallery output folder has changed"
+    );
+    fs::create_dir_all(archive_root).await?;
+    ensure!(
+        fs::symlink_metadata(archive_root).await?.is_dir()
+            && fs::canonicalize(archive_root).await? == archive_root,
+        "The gallery archive folder has changed"
+    );
+    let archive_root = archive_root.to_owned();
+    let archive = archive_root.join(format!("{}.sqlite3", id.simple()));
+    let candidate_guard = private_stage(&archive_root)?;
+    let candidate = candidate_guard.path().join("candidate.sqlite3");
+    match fs::symlink_metadata(&archive).await {
+        Ok(meta) => {
+            ensure!(
+                meta.is_file(),
+                "The saved gallery archive is not a regular file"
+            );
+            fs::copy(&archive, &candidate).await?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let stage_guard = private_stage(&output)?;
+    let staged = stage_guard.path().join("download");
+    fs::create_dir(&staged).await?;
+    let binary = managed_binary(
+        &crate::paths::tools_dir().join("gallery-dl").join(VERSION),
+        &asset,
+    )
+    .await?;
+    run_binary(&url, &binary, &staged, Some(&candidate), false).await?;
+    let files = scan_gallery(&staged, cfg, Duration::from_secs(300)).await?;
+    if files.is_empty() {
+        return Ok(());
+    }
+    merge_scanned_files(&staged, &output, &files).await?;
+    let meta = fs::symlink_metadata(&candidate).await?;
+    ensure!(
+        meta.is_file(),
+        "The updated gallery archive is not a regular file"
+    );
+    // Linux rename replaces atomically. Publication precedes this commit so a crash can only
+    // cause a harmless re-download, never an archive that claims unscanned files are complete.
+    fs::rename(&candidate, &archive)
+        .await
+        .context("Scanned files are published, but the gallery archive could not be updated")?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) async fn download_scheduled_scanned(
+    _input: &str,
+    _destination: &Path,
+    _archive_root: &Path,
+    _id: uuid::Uuid,
+    _cfg: &crate::settings::Antivirus,
+) -> Result<()> {
+    bail!("Scheduled gallery antivirus scanning is unavailable on this platform")
+}
+
+#[cfg(target_os = "linux")]
+async fn scan_gallery(
+    staged: &Path,
+    cfg: &crate::settings::Antivirus,
+    scan_budget: Duration,
+) -> Result<Vec<PathBuf>> {
+    use crate::antivirus::{ScanResult, scan};
+    use std::os::unix::fs::MetadataExt;
+    ensure!(
+        fs::symlink_metadata(staged).await?.is_dir(),
+        "Gallery output is not a regular directory"
+    );
+    let mut pending = vec![staged.to_owned()];
+    let mut files = Vec::new();
+    let mut total = 0;
+    while let Some(dir) = pending.pop() {
+        let mut entries = fs::read_dir(dir).await?;
+        while let Some(entry) = entries.next_entry().await? {
+            total += 1;
+            ensure!(total <= 2048, "Gallery output has too many paths to scan");
+            let ty = entry.file_type().await?;
+            if ty.is_dir() {
+                pending.push(entry.path());
+            } else {
+                let meta = fs::symlink_metadata(entry.path()).await?;
+                ensure!(
+                    ty.is_file() && meta.is_file() && meta.nlink() == 1,
+                    "Gallery output has an unsupported file type"
+                );
+                files.push(entry.path());
+            }
+        }
+    }
+    ensure!(
+        !files.is_empty() || fs::read_dir(staged).await?.next_entry().await?.is_none(),
+        "gallery-dl output is not safe to scan"
+    );
+    let deadline = tokio::time::Instant::now() + scan_budget;
+    for file in &files {
+        let result = tokio::time::timeout_at(deadline, scan(cfg, file))
+            .await
+            .context("Gallery files were not published: antivirus scanning timed out")?;
+        match result {
+            ScanResult::Clean | ScanResult::Skipped => {}
+            ScanResult::Infected { .. } => {
+                bail!("Gallery files were not published: the scanner detected a threat")
+            }
+            ScanResult::Error { .. } => {
+                bail!("Gallery files were not published: antivirus scanning failed")
+            }
+        }
+    }
+    Ok(files)
+}
+
+#[cfg(target_os = "linux")]
+async fn files_match(left: &Path, right: &Path) -> Result<bool> {
+    let left_meta = fs::symlink_metadata(left).await?;
+    let right_meta = fs::symlink_metadata(right).await?;
+    if !left_meta.is_file() || !right_meta.is_file() || left_meta.len() != right_meta.len() {
+        return Ok(false);
+    }
+    let mut left_file = fs::File::open(left).await?;
+    let mut right_file = fs::File::open(right).await?;
+    let mut left_hash = Sha256::new();
+    let mut right_hash = Sha256::new();
+    let mut left_buf = [0; 64 * 1024];
+    let mut right_buf = [0; 64 * 1024];
+    loop {
+        let (left_len, right_len) = tokio::try_join!(
+            left_file.read(&mut left_buf),
+            right_file.read(&mut right_buf)
+        )?;
+        if left_len != right_len {
+            return Ok(false);
+        }
+        if left_len == 0 {
+            break;
+        }
+        left_hash.update(&left_buf[..left_len]);
+        right_hash.update(&right_buf[..right_len]);
+    }
+    Ok(left_hash.finalize() == right_hash.finalize())
+}
+
+#[cfg(target_os = "linux")]
+async fn ensure_real_dirs(root: &Path, relative: &Path) -> Result<PathBuf> {
+    let mut current = root.to_owned();
+    for component in relative.components() {
+        let std::path::Component::Normal(name) = component else {
+            bail!("Gallery output contains an unsafe path")
+        };
+        current.push(name);
+        match fs::symlink_metadata(&current).await {
+            Ok(meta) => ensure!(meta.is_dir(), "Gallery output path is not a real directory"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&current).await?,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(current)
+}
+
+#[cfg(target_os = "linux")]
+async fn merge_scanned_files(staged: &Path, published: &Path, files: &[PathBuf]) -> Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    ensure!(
+        fs::symlink_metadata(published).await?.is_dir()
+            && fs::canonicalize(published).await? == published,
+        "The gallery output folder has changed"
+    );
+    for source in files {
+        let relative = source
+            .strip_prefix(staged)
+            .context("Scanned file escaped its private staging folder")?;
+        let parent = relative.parent().unwrap_or_else(|| Path::new(""));
+        let target_dir = ensure_real_dirs(published, parent).await?;
+        let target = target_dir.join(relative.file_name().context("Gallery file has no name")?);
+        match fs::symlink_metadata(&target).await {
+            Ok(meta) => {
+                ensure!(
+                    meta.is_file(),
+                    "A published gallery path is not a regular file"
+                );
+                ensure!(
+                    files_match(source, &target).await?,
+                    "A published gallery file differs from the newly scanned file"
+                );
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                renameat_with(CWD, source, CWD, &target, RenameFlags::NOREPLACE)
+                    .context("Could not safely publish a scanned gallery file")?;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -515,6 +738,47 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("scanning failed"));
         assert!(!output.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn scheduled_merge_is_idempotent_and_never_overwrites_different_files() {
+        let root = tempfile::tempdir().unwrap();
+        let staged = root.path().join("staged");
+        let published = root.path().join("published");
+        fs::create_dir_all(staged.join("album")).await.unwrap();
+        fs::create_dir_all(published.join("album")).await.unwrap();
+        let same = staged.join("album/same.jpg");
+        let same_existing = published.join("album/same.jpg");
+        fs::write(&same, b"same scanned bytes").await.unwrap();
+        fs::write(&same_existing, b"same scanned bytes")
+            .await
+            .unwrap();
+        let new = staged.join("album/new.jpg");
+        fs::write(&new, b"new scanned bytes").await.unwrap();
+        merge_scanned_files(&staged, &published, &[same.clone(), new.clone()])
+            .await
+            .unwrap();
+        assert_eq!(
+            fs::read(&same_existing).await.unwrap(),
+            b"same scanned bytes"
+        );
+        assert_eq!(
+            fs::read(published.join("album/new.jpg")).await.unwrap(),
+            b"new scanned bytes"
+        );
+        assert!(!new.exists());
+
+        fs::write(&same, b"different bytes").await.unwrap();
+        let err = merge_scanned_files(&staged, &published, &[same.clone()])
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("differs"));
+        assert_eq!(
+            fs::read(&same_existing).await.unwrap(),
+            b"same scanned bytes"
+        );
+        assert_eq!(fs::read(&same).await.unwrap(), b"different bytes");
     }
 
     #[cfg(target_os = "linux")]

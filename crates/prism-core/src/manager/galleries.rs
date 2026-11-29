@@ -156,7 +156,18 @@ impl Core {
         };
         let started = now();
         // Never bypass the normal engine's guards, even if settings changed after subscribing.
-        let result = match gallery_dl::ensure_allowed(&self.settings()) {
+        let settings = self.settings();
+        let result = match gallery_dl::ensure_direct(&settings) {
+            Ok(()) if settings.antivirus.enabled => {
+                gallery_dl::download_scheduled_scanned(
+                    &row.url,
+                    &row.destination,
+                    &self.data_dir().join("gallery-archives"),
+                    row.id,
+                    &settings.antivirus,
+                )
+                .await
+            }
             Ok(()) => gallery_dl::download_locked(
                 &row.url,
                 &row.destination,
@@ -262,7 +273,7 @@ mod tests {
         core.set_gallery_subscription_paused(id, true).unwrap();
         core.set_gallery_subscription_paused(id, false).unwrap();
         core.update_settings(
-            &serde_json::json!({"proxy": {"mode": "none"}, "antivirus": {"enabled": true}}),
+            &serde_json::json!({"proxy": {"mode": "system"}, "antivirus": {"enabled": true}}),
         )
         .unwrap();
         core.run_due_gallery_subscription().await.unwrap();
@@ -271,7 +282,7 @@ mod tests {
                 .last_error
                 .as_deref()
                 .unwrap()
-                .contains("antivirus")
+                .contains("proxy")
         );
         assert!(!core.data_dir().join("gallery-archives").exists());
         assert!(core.remove_gallery_subscription(id).unwrap().is_empty());
