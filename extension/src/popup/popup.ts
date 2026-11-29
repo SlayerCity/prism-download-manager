@@ -64,8 +64,9 @@ function kindIcon(m: MediaItem): string {
 }
 
 function mediaMeta(m: MediaItem): string {
-  const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || m.kind;
-  return [kind, m.quality, humanSize(m.size)].filter(Boolean).join(' · ');
+  const format = /^(?:audio|video)\/([a-z0-9.+-]{1,24})(?:;|$)/i.exec(m.mime ?? '')?.[1]?.toUpperCase();
+  const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : format ? (m.kind === 'audio' ? 'Audio' : 'Video') : m.mime || m.kind;
+  return [kind, format, m.quality, humanSize(m.size)].filter(Boolean).join(' · ');
 }
 
 function render(): void {
@@ -230,14 +231,34 @@ async function showLoadedImages(button: HTMLButtonElement): Promise<void> {
     if (!button.isConnected || request !== previewRequest) return;
     const panel = document.createElement('div');
     panel.className = 'loaded-image-previews';
+    const enlarged = document.createElement('div');
+    enlarged.className = 'loaded-image-enlarged';
+    enlarged.hidden = true;
+    let selected: HTMLButtonElement | undefined;
     if (Array.isArray(result)) for (const item of result.slice(0, 12)) {
       if (typeof item?.frame !== 'string' || item.frame.length > 96 * 1024 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(item.frame)) continue;
       const image = document.createElement('img');
       image.src = item.frame;
       image.alt = typeof item.label === 'string' && item.label ? item.label.slice(0, 120) : 'Image from the current page';
-      panel.append(image);
+      const thumbnail = document.createElement('button');
+      thumbnail.type = 'button';
+      thumbnail.className = 'btn loaded-image-thumbnail';
+      thumbnail.setAttribute('aria-expanded', 'false');
+      thumbnail.setAttribute('aria-label', `Enlarge image ${panel.childElementCount + 1}: ${image.alt}`);
+      thumbnail.append(image);
+      thumbnail.addEventListener('click', () => {
+        const closing = selected === thumbnail;
+        selected?.setAttribute('aria-expanded', 'false');
+        selected = closing ? undefined : thumbnail;
+        enlarged.hidden = closing;
+        if (closing) { enlarged.replaceChildren(); return; }
+        thumbnail.setAttribute('aria-expanded', 'true');
+        enlarged.replaceChildren(image.cloneNode());
+      });
+      panel.append(thumbnail);
     }
     if (!panel.childElementCount) { toast('No loaded same-origin images available'); return; }
+    panel.append(enlarged);
     button.after(panel);
     button.setAttribute('aria-expanded', 'true');
   } catch { toast('No loaded same-origin images available'); }
