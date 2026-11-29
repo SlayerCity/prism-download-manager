@@ -172,6 +172,17 @@ the [first-launch steps](docs/guide/installation.md#macos). If a security tool r
 leave the file blocked and follow the [reporting steps](docs/guide/installation.md#security-warnings).
 </details>
 
+<details><summary><b>How do I open browser magnet links in Prism?</b></summary>
+
+On Windows, install Prism with the setup executable or MSI, then choose Prism for the `MAGNET`
+link type in **Settings → Apps → Default apps**. On Linux, the installed DEB/RPM launcher
+advertises the `magnet:` scheme; choose Prism in your desktop’s default-app settings. These
+settings determine which app opens the link when multiple torrent clients are installed.
+
+If Prism isn’t listed (for example, when using the portable ZIP), copy the magnet link and paste
+it into **Add URL**. This also works on macOS. Review the files and destination before starting.
+</details>
+
 <details><summary><b>Why might a trackerless magnet link not resolve?</b></summary>
 
 Prism waits for a magnet link's metadata before it can know whether the torrent is private. Until
