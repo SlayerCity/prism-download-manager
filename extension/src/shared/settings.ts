@@ -72,6 +72,7 @@ export const DEFAULT_SETTINGS: CaptureSettings = {
   minSize: 0,
   excludedSites: [],
   bypassKey: 'alt',
+  holdToCapture: false,
   showVideoButton: true,
   videoSites: DEFAULT_VIDEO_SITES,
 };
@@ -103,6 +104,7 @@ export function normalizeSettings(input: unknown, base: CaptureSettings = DEFAUL
     minSize,
     excludedSites: stringList(p.excludedSites, base.excludedSites, (s) => s.toLowerCase()),
     bypassKey,
+    holdToCapture: bool('holdToCapture', base.holdToCapture),
     showVideoButton: bool('showVideoButton', base.showVideoButton),
     videoSites: stringList(p.videoSites, base.videoSites, (s) => s.toLowerCase().replace(/^\*\./, '')),
   };

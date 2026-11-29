@@ -1192,5 +1192,16 @@
   "Try automatic router port forwarding (UPnP or NAT-PMP)": "尝试自动路由器端口转发（UPnP 或 NAT-PMP）",
   "When enabled, Prism asks a compatible router to forward its incoming BitTorrent port using UPnP or NAT-PMP. Restart Prism to apply; off by default.": "启用后，Prism 会请求兼容的路由器使用 UPnP 或 NAT-PMP 转发其传入的 BitTorrent 端口。重启 Prism 后生效；默认关闭。",
   "This is the local listener; router or firewall reachability isn't checked.": "这仅显示本地监听端口；不会检测路由器或防火墙是否允许外部访问。",
-  "Local listening port": "本地监听端口"
+  "Local listening port": "本地监听端口",
+  "Gallery download failed": "图库下载失败",
+  "Gallery download finished": "图库下载完成",
+  "Site-specific galleries": "站点专用图库",
+  "Uses Prism-managed gallery-dl for public HTTPS galleries. The first run installs the helper. This runs separately from the download queue and requires direct connections.": "使用 Prism 管理的 gallery-dl 下载公开 HTTPS 图库。首次运行时安装该工具。此下载不进入下载队列，需要直连。",
+  "Downloading gallery…": "正在下载图库…",
+  "Download with gallery-dl": "使用 gallery-dl 下载",
+  "Fallback proxies": "备用代理",
+  "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "可选。代理可以看到目标地址。仅在初始连接失败时重试普通 HTTPS 下载。",
+  "Hold to capture": "按住按键以捕获",
+  "Capture with key": "使用按键捕获",
+  "Hold this key while clicking a download link to let Prism capture it.": "点击下载链接时按住此键，让 Prism 接管下载。"
 }

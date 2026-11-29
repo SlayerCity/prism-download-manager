@@ -79,7 +79,7 @@ function render(): void {
     ${alertCard(connection)}
     <section class="row glass">
       <div class="tx"><b>Capture downloads</b><span>${
-        !st.settings.captureEnabled ? 'Disabled in settings' : st.paused ? 'Paused — the browser downloads files itself' : 'Matching files open in Prism'
+        !st.settings.captureEnabled ? 'Disabled in settings' : st.paused ? 'Paused — the browser downloads files itself' : st.settings.holdToCapture ? 'Hold the capture key while clicking a download link' : 'Matching files open in Prism'
       }</span></div>
       <label class="switch" title="Pause capture"><input type="checkbox" id="capture" ${capturing ? 'checked' : ''} ${
         st.settings.captureEnabled ? '' : 'disabled'
@@ -87,6 +87,7 @@ function render(): void {
     </section>
     <section class="section glass">
       <h2>Media on this page <span class="count" id="media-count">${media.length}</span></h2>
+      ${state.tabUrl && /^https?:/.test(state.tabUrl) ? `<button class="btn preview-images" data-act="preview-images" aria-expanded="false">${icons.image(14)}Preview page images</button>` : ''}
       <div class="list" id="media">${
         media.length
           ? media
@@ -94,6 +95,7 @@ function render(): void {
                 (m) => `<div class="media" data-key="${esc(m.key)}">
                   <span class="kind">${kindIcon(m)}</span>
                   <span class="tx"><span class="name" title="${esc(m.url)}">${esc(m.name)}</span><span class="meta">${esc(mediaMeta(m))}</span></span>
+                  ${m.kind === 'video' && state?.tabUrl && samePreviewOrigin(m.url, state.tabUrl) ? `<button class="btn" data-act="preview" data-key="${esc(m.key)}" aria-label="Preview video" aria-expanded="false">${icons.film(14)}</button>` : ''}
                   <button class="btn" data-act="media" data-key="${esc(m.key)}">${icons.download(14)}Download</button>
                 </div>`,
               )
@@ -171,9 +173,76 @@ async function act(el: HTMLElement): Promise<void> {
   }
 }
 
+function samePreviewOrigin(media: string, page: string): boolean {
+  try {
+    const url = new URL(media);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && url.origin === new URL(page).origin;
+  } catch { return false; }
+}
+
+async function showPreview(button: HTMLButtonElement): Promise<void> {
+  const media = state?.media.find((m) => m.key === button.dataset.key);
+  const row = button.closest('.media');
+  if (!media || !row) return;
+  const current = row.querySelector('.media-preview');
+  if (current) { current.remove(); button.setAttribute('aria-expanded', 'false'); return; }
+  button.disabled = true;
+  try {
+    const result = await api.tabs.sendMessage(tabId, { kind: 'localMediaPreview', url: media.url }, { frameId: 0 }) as { frame?: string; width?: number; height?: number; duration?: number } | null;
+    if (!button.isConnected) return;
+    if (!result?.frame || result.frame.length > 96 * 1024 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(result.frame)) {
+      toast('No loaded frame available for this video');
+      return;
+    }
+    app.querySelector('.media-preview')?.remove();
+    app.querySelector('[data-act=preview][aria-expanded=true]')?.setAttribute('aria-expanded', 'false');
+    const preview = document.createElement('div');
+    preview.className = 'media-preview';
+    const image = document.createElement('img');
+    image.src = result.frame;
+    image.alt = 'Current video frame';
+    preview.append(image);
+    if (result.width && result.height) preview.append(` ${result.width} × ${result.height}`);
+    if (result.duration && Number.isFinite(result.duration)) {
+      const seconds = Math.floor(result.duration);
+      preview.append(` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
+    }
+    row.append(preview);
+    button.setAttribute('aria-expanded', 'true');
+  } catch { toast('No loaded frame available for this video'); }
+  finally { button.disabled = false; }
+}
+
+let previewRequest = 0;
+async function showLoadedImages(button: HTMLButtonElement): Promise<void> {
+  const existing = button.parentElement?.querySelector('.loaded-image-previews');
+  if (existing) { existing.remove(); button.setAttribute('aria-expanded', 'false'); return; }
+  const request = ++previewRequest;
+  button.disabled = true;
+  try {
+    const result: unknown = await api.tabs.sendMessage(tabId, { kind: 'loadedImagePreviews' }, { frameId: 0 });
+    if (!button.isConnected || request !== previewRequest) return;
+    const panel = document.createElement('div');
+    panel.className = 'loaded-image-previews';
+    if (Array.isArray(result)) for (const item of result.slice(0, 12)) {
+      if (typeof item?.frame !== 'string' || item.frame.length > 96 * 1024 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(item.frame)) continue;
+      const image = document.createElement('img');
+      image.src = item.frame;
+      image.alt = typeof item.label === 'string' && item.label ? item.label.slice(0, 120) : 'Image from the current page';
+      panel.append(image);
+    }
+    if (!panel.childElementCount) { toast('No loaded same-origin images available'); return; }
+    button.after(panel);
+    button.setAttribute('aria-expanded', 'true');
+  } catch { toast('No loaded same-origin images available'); }
+  finally { button.disabled = false; }
+}
+
 app.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-  if (el) void act(el);
+  if (el?.dataset.act === 'preview' && e.isTrusted) void showPreview(el as HTMLButtonElement);
+  else if (el?.dataset.act === 'preview-images' && e.isTrusted) void showLoadedImages(el as HTMLButtonElement);
+  else if (el && !el.dataset.act?.startsWith('preview')) void act(el);
 });
 app.addEventListener('change', async (e) => {
   const t = e.target as HTMLInputElement;

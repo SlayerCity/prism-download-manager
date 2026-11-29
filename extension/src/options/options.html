@@ -39,7 +39,7 @@
         </section>
         <section class="field">
           <label for="bypassKey">Bypass key</label>
-          <p class="muted small">Hold this key while clicking a link to let the browser download it.</p>
+          <p class="muted small">Hold this key while clicking a link to skip capture, or to capture when Hold to capture is on.</p>
           <select id="bypassKey">
             <option value="alt">Alt</option>
             <option value="shift">Shift</option>
@@ -47,6 +47,10 @@
             <option value="meta">⌘ / Win</option>
             <option value="none">None</option>
           </select>
+        </section>
+        <section class="field">
+          <label for="holdToCapture"><input type="checkbox" id="holdToCapture" /> Hold to capture</label>
+          <p class="muted small">Keep regular downloads in your browser. Hold the selected key on a download link to send it to Prism, subject to the normal capture rules.</p>
         </section>
         <section class="field">
           <label for="extensions">File types to capture</label>

@@ -748,6 +748,27 @@ pub async fn grabber_projects(core: State<'_, Core>) -> CmdResult<Vec<GrabberPro
 }
 
 #[tauri::command]
+pub fn gallery_dl_available() -> bool {
+    prism_core::gallery_dl::available()
+}
+
+#[tauri::command]
+pub async fn download_gallery(
+    core: State<'_, Core>,
+    url: String,
+    destination: PathBuf,
+) -> CmdResult<PathBuf> {
+    let settings = core.settings();
+    // This separate tool does not inherit the normal download engine's controls.
+    if settings.antivirus.enabled || settings.proxy.mode != prism_core::settings::ProxyMode::None {
+        return Err("Gallery downloads require direct mode and cannot bypass Prism's configured antivirus scanning".into());
+    }
+    prism_core::gallery_dl::download(&url, &destination)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
 pub async fn start_grabber(
     core: State<'_, Core>,
     project_id: Option<String>,

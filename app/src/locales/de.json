@@ -1215,5 +1215,16 @@
   "Try automatic router port forwarding (UPnP or NAT-PMP)": "Automatische Router-Portweiterleitung (UPnP oder NAT-PMP) versuchen",
   "When enabled, Prism asks a compatible router to forward its incoming BitTorrent port using UPnP or NAT-PMP. Restart Prism to apply; off by default.": "Prism bittet einen kompatiblen Router, den eingehenden BitTorrent-Port über UPnP oder NAT-PMP weiterzuleiten. Zum Anwenden Prism neu starten; standardmäßig deaktiviert.",
   "This is the local listener; router or firewall reachability isn't checked.": "Dies zeigt nur den lokalen Listener; die Erreichbarkeit über Router oder Firewall wird nicht geprüft.",
-  "Local listening port": "Lokaler Listening-Port"
+  "Local listening port": "Lokaler Listening-Port",
+  "Gallery download failed": "Galerie-Download fehlgeschlagen",
+  "Gallery download finished": "Galerie heruntergeladen",
+  "Site-specific galleries": "Website-spezifische Galerien",
+  "Uses Prism-managed gallery-dl for public HTTPS galleries. The first run installs the helper. This runs separately from the download queue and requires direct connections.": "Nutzt das von Prism verwaltete gallery-dl für öffentliche HTTPS-Galerien. Das Hilfsprogramm wird beim ersten Start installiert. Der Download läuft außerhalb der Warteschlange und erfordert eine direkte Verbindung.",
+  "Downloading gallery…": "Galerie wird heruntergeladen…",
+  "Download with gallery-dl": "Mit gallery-dl herunterladen",
+  "Fallback proxies": "Ausweich-Proxys",
+  "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "Optional. Proxys sehen das Ziel. Nur einfache HTTPS-Downloads werden erneut versucht, und nur wenn die erste Verbindung fehlschlägt.",
+  "Hold to capture": "Nur bei gedrückter Taste übernehmen",
+  "Capture with key": "Mit Taste übernehmen",
+  "Hold this key while clicking a download link to let Prism capture it.": "Halte diese Taste beim Klicken auf einen Download-Link gedrückt, damit Prism den Download übernimmt."
 }

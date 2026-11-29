@@ -9,7 +9,7 @@ import { visibleMedia } from '../shared/media';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { normalizeSettings } from '../shared/settings';
 import { reflectConnection, setTabCount } from './badge';
-import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
+import { bypass, captureIntent, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
 import { collectAndSend } from './collect';
 import { EXTENSION_VERSION, actionTimeout, detectBrowser, tabInfo, userAgent } from './context';
 import { createMenus, handleMenuClick, initMenus, sendSingleLink } from './menus';
@@ -82,6 +82,9 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
   switch (msg.kind) {
     case 'bypass':
       bypass.record(msg.url, Date.now());
+      return { ok: true };
+    case 'captureIntent':
+      if (sender.tab?.id != null && sender.frameId != null) captureIntent.record(msg.url, sender.tab.id, sender.frameId, msg.ts);
       return { ok: true };
     case 'videoOptions':
       return videoOptions(msg, sender.tab);

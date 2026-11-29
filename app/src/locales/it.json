@@ -1238,5 +1238,16 @@
   "Try automatic router port forwarding (UPnP or NAT-PMP)": "Prova il port forwarding automatico del router (UPnP o NAT-PMP)",
   "When enabled, Prism asks a compatible router to forward its incoming BitTorrent port using UPnP or NAT-PMP. Restart Prism to apply; off by default.": "Prism chiederà a un router compatibile di inoltrare la porta BitTorrent in ingresso tramite UPnP o NAT-PMP. Riavvia Prism per applicare; disattivato per impostazione predefinita.",
   "This is the local listener; router or firewall reachability isn't checked.": "Indica solo l'ascolto locale; non verifica la raggiungibilità tramite router o firewall.",
-  "Local listening port": "Porta di ascolto locale"
+  "Local listening port": "Porta di ascolto locale",
+  "Gallery download failed": "Download della galleria non riuscito",
+  "Gallery download finished": "Galleria scaricata",
+  "Site-specific galleries": "Gallerie specifiche dei siti",
+  "Uses Prism-managed gallery-dl for public HTTPS galleries. The first run installs the helper. This runs separately from the download queue and requires direct connections.": "Usa gallery-dl gestito da Prism per le gallerie HTTPS pubbliche. Lo strumento viene installato al primo utilizzo. Il download è separato dalla coda e richiede una connessione diretta.",
+  "Downloading gallery…": "Download della galleria…",
+  "Download with gallery-dl": "Scarica con gallery-dl",
+  "Fallback proxies": "Proxy di riserva",
+  "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "Facoltativo. I proxy possono vedere la destinazione. Solo i download HTTPS semplici vengono ritentati, se non riesce la connessione iniziale.",
+  "Hold to capture": "Tieni premuto il tasto per acquisire",
+  "Capture with key": "Acquisisci con un tasto",
+  "Hold this key while clicking a download link to let Prism capture it.": "Tieni premuto questo tasto mentre fai clic su un link di download per farlo acquisire a Prism."
 }

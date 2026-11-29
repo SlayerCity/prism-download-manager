@@ -29,6 +29,7 @@ export interface CaptureSettings {
   excludedSites: string[];
   /** Holding this key while clicking a link lets the browser handle the download. */
   bypassKey: BypassKey;
+  holdToCapture: boolean;
   /** Show the floating "Download this video" button. */
   showVideoButton: boolean;
   /** Hosts whose pages are resolved by the app (`probeVideo`, yt-dlp) instead of sniffed streams. */

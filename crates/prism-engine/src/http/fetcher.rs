@@ -9,7 +9,7 @@ use reqwest::header::{self, HeaderValue};
 use url::Url;
 
 use super::auth::ChallengeAction;
-use super::client::build_client;
+use super::client::{build_client, build_client_with_redirects};
 use super::{
     HttpCtx, SourceRef, Validators, header_string, parse_content_range, parse_unsatisfied_range,
     retry_after, strong_etag,
@@ -120,6 +120,40 @@ fn map_send_error(e: reqwest::Error) -> FetchError {
         // possibly a dropped connection (the worker decides).
         FetchError::maybe_refused(EngineError::network(error_chain(&e)))
     }
+}
+
+// Do not disclose credential-bearing URLs, URL parameters, or obvious local names.
+pub(crate) fn fallback_destination(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port_or_known_default() == Some(443)
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && matches!(url.host(), Some(url::Host::Domain(host)) if {
+            let host = host.trim_end_matches('.');
+            host.contains('.') && !["localhost", "local", "lan", "internal", "home.arpa"].iter().any(|suffix| host == *suffix || host.ends_with(&format!(".{suffix}")))
+        })
+}
+
+fn fallback_connect_error(e: &reqwest::Error) -> bool {
+    if !e.is_connect() {
+        return false;
+    }
+    let mut cause = std::error::Error::source(e);
+    while let Some(error) = cause {
+        if let Some(io) = error.downcast_ref::<std::io::Error>() {
+            use std::io::ErrorKind::*;
+            if matches!(
+                io.kind(),
+                ConnectionRefused | HostUnreachable | NetworkUnreachable
+            ) {
+                return true;
+            }
+        }
+        cause = error.source();
+    }
+    false
 }
 
 fn status_error(status: u16) -> EngineError {
@@ -330,6 +364,59 @@ impl HttpFetcher {
             .map_err(map_send_error)
     }
 
+    // Check the original endpoint without redirects before any proxy can receive it.
+    // Proxy requests use a fresh client, no browser headers, auth, cookies, range or redirects.
+    async fn first_probe_response(
+        &mut self,
+        url: &Url,
+        range: Option<(u64, Option<u64>)>,
+    ) -> Result<reqwest::Response, FetchError> {
+        use std::sync::atomic::Ordering::AcqRel;
+        if self.ctx.fallback_proxies.is_empty() || self.ctx.fallback_attempted.swap(true, AcqRel) {
+            return self.send(url, range, None).await;
+        }
+        let direct =
+            build_client_with_redirects(&self.ctx.spec, false).map_err(FetchError::fatal)?;
+        let original_error = match self.request(&direct, url, range, None, None).send().await {
+            Ok(resp) if !resp.status().is_redirection() => return Ok(resp),
+            Ok(_) => return self.send(url, range, None).await,
+            Err(e) if fallback_connect_error(&e) => e,
+            Err(e) => return Err(map_send_error(e)),
+        };
+        for proxy in &self.ctx.fallback_proxies {
+            let mut spec = self.ctx.spec.clone();
+            spec.user_agent = format!("Prism/{}", env!("CARGO_PKG_VERSION"));
+            spec.proxy = if proxy.starts_with("socks5h://") {
+                crate::ProxyConfig::Socks5 {
+                    url: proxy.clone(),
+                    username: None,
+                    password: None,
+                }
+            } else {
+                crate::ProxyConfig::Http {
+                    url: proxy.clone(),
+                    username: None,
+                    password: None,
+                }
+            };
+            let client = build_client_with_redirects(&spec, false).map_err(FetchError::fatal)?;
+            match client
+                .get(url.clone())
+                .header(header::ACCEPT_ENCODING, "identity")
+                .send()
+                .await
+            {
+                Ok(resp) if resp.status() == StatusCode::OK => return Ok(resp),
+                // Do not retry HTTP status codes (including auth failures), partial bodies,
+                // redirects, or anything other than an initial connection error.
+                Ok(resp) => return Err(FetchError::fatal(status_error(resp.status().as_u16()))),
+                Err(e) if fallback_connect_error(&e) => continue,
+                Err(e) => return Err(map_send_error(e)),
+            }
+        }
+        Err(map_send_error(original_error))
+    }
+
     /// First request of a fresh download: `GET Range: bytes=0-<first_chunk-1>` (or no range
     /// for POST). The body becomes the first worker's stream.
     pub(crate) async fn probe(
@@ -341,7 +428,7 @@ impl HttpFetcher {
         let mut use_ranges = use_ranges;
         loop {
             let range = use_ranges.then_some((0, Some(first_chunk)));
-            let resp = self.send(&url, range, None).await?;
+            let resp = self.first_probe_response(&url, range).await?;
             self.ctx
                 .sources
                 .on_redirected(SourceRef::Primary, resp.url());
@@ -673,5 +760,149 @@ pub(crate) fn probe_info(
             .get(header::ACCEPT_RANGES)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.to_ascii_lowercase().contains("bytes")),
+    }
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    #[test]
+    fn fallback_only_for_plain_public_https_destinations() {
+        assert!(fallback_destination(
+            &Url::parse("https://download.example.org/file.zip").unwrap()
+        ));
+        for denied in [
+            "http://example.org/file",
+            "https://example.org:8443/file",
+            "https://example.org/file?token=x",
+            "https://user:secret@example.org/file",
+            "https://example.org/file#fragment",
+            "https://server.home.arpa/a",
+            "https://dev.localhost./a",
+            "https://localhost/a",
+            "https://127.0.0.1/a",
+            "https://[::1]/a",
+        ] {
+            assert!(
+                !fallback_destination(&Url::parse(denied).unwrap()),
+                "{denied}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn fallback_sends_a_fresh_request_without_private_headers() {
+        use crate::ProxyConfig;
+        use crate::http::Sources;
+        use crate::http::auth::AuthState;
+        use crate::http::client::{ClientSpec, base_tls_config};
+        use std::time::Duration;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let direct = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let direct_addr = direct.local_addr().unwrap();
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_addr = proxy.local_addr().unwrap();
+        drop(direct);
+        // Use a plain loopback URL to inspect the raw proxy request. The separate eligibility
+        // test checks that production permits only HTTPS, never loopback or port overrides.
+        let url = Url::parse(&format!("http://{direct_addr}/fixture")).unwrap();
+        let ctx = Arc::new(HttpCtx {
+            spec: ClientSpec {
+                proxy: ProxyConfig::None,
+                http: crate::HttpPreference::Http1Only,
+                connect_timeout: Duration::from_secs(3),
+                read_timeout: Duration::from_secs(3),
+                user_agent: "custom-private-user-agent".into(),
+                tls: base_tls_config().unwrap(),
+                pool_max_idle: 1,
+            },
+            method: HttpMethod::Get,
+            body: None,
+            headers: header::HeaderMap::from_iter([
+                (header::COOKIE, HeaderValue::from_static("private=1")),
+                (
+                    header::REFERER,
+                    HeaderValue::from_static("http://private.example/"),
+                ),
+            ]),
+            auth: AuthState::new(None),
+            sources: Sources::new(url.clone(), None, &[]),
+            allow_mirrors: false,
+            fallback_proxies: vec![format!("http://{proxy_addr}/")],
+            fallback_attempted: Default::default(),
+            validators: Default::default(),
+            probed: Default::default(),
+            expect_file: true,
+            source_generation: Default::default(),
+            window: None,
+        });
+        let proxy_task = tokio::spawn(async move {
+            let (mut sock, _) = proxy.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") && request.len() < 8192 {
+                request.push(sock.read_u8().await.unwrap());
+            }
+            let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
+            assert!(request.starts_with(&format!("get http://{direct_addr}/fixture ")));
+            assert!(request.contains("accept-encoding: identity"));
+            for denied in [
+                "cookie:",
+                "referer:",
+                "authorization:",
+                "range:",
+                "custom-private-user-agent",
+            ] {
+                assert!(!request.contains(denied), "unexpected {denied}");
+            }
+            sock.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest",
+            )
+            .await
+            .unwrap();
+        });
+        let mut fetcher = HttpFetcher::new(ctx, 0);
+        let resp = fetcher
+            .first_probe_response(&url, Some((0, Some(2))))
+            .await
+            .unwrap();
+        assert_eq!(resp.bytes().await.unwrap().as_ref(), b"test");
+        proxy_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_connection_failure_not_http_response_qualifies() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; 4096];
+            let _ = socket.read(&mut request).await.unwrap();
+            socket
+                .write_all(
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+        });
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(3))
+            .build()
+            .unwrap();
+        let url = format!("http://{addr}/test");
+        let status = client
+            .get(&url)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap_err();
+        assert!(!fallback_connect_error(&status));
+        task.await.unwrap();
+        let refused = client.get(&url).send().await.unwrap_err();
+        assert!(fallback_connect_error(&refused), "{refused:?}");
     }
 }

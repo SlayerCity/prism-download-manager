@@ -281,6 +281,11 @@ pub(crate) fn engine_config(s: &Settings) -> EngineConfig {
         read_timeout: Duration::from_secs(s.connection.read_timeout_secs.max(5)),
         max_retries: s.downloads.max_retries.max(1),
         default_proxy: proxy_config(s),
+        fallback_proxies: if s.proxy.mode == ProxyMode::None && s.proxy.bypass.is_empty() {
+            s.proxy.fallback_proxies.clone()
+        } else {
+            Vec::new()
+        },
         max_connections_per_host: (s.connection.max_connections_per_host > 0)
             .then(|| s.connection.max_connections_per_host.min(u16::MAX as u32) as u16),
         ffmpeg_path: (!s.video.ffmpeg_path.trim().is_empty())

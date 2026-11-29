@@ -387,6 +387,11 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               ]}
             />
           </Row>
+          {s.proxy.mode === "none" && (
+            <Row title={t("Fallback proxies")} hint={t("Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.")} align="start">
+              <ListField value={s.proxy.fallbackProxies} onCommit={(v) => save({ proxy: { fallbackProxies: v } })} label={t("Fallback proxies")} placeholder="http://127.0.0.1:8080" rows={3} />
+            </Row>
+          )}
           {(s.proxy.mode === "http" || s.proxy.mode === "socks5") && (
             <>
               <Row title={t("Address")}>
@@ -412,7 +417,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
         <>
           <Group title={t("Browser capture")}>
             <Toggle title={t("Take over downloads from the browser")} value={s.capture.enabled} onChange={(v) => save({ capture: { enabled: v } })} />
-            <Row title={t("Skip with key")} hint={t("Hold this key while clicking to let the browser download instead")}>
+            <Toggle title={t("Hold to capture")} value={s.capture.holdToCapture} onChange={(v) => save({ capture: { holdToCapture: v } })} />
+            <Row title={s.capture.holdToCapture ? t("Capture with key") : t("Skip with key")} hint={s.capture.holdToCapture ? t("Hold this key while clicking a download link to let Prism capture it.") : t("Hold this key while clicking to let the browser download instead")}>
               <Segmented
                 size="sm"
                 label={t("Bypass key")}

@@ -73,6 +73,22 @@ pub(crate) fn build_ctx(
         && req.headers.is_empty()
         && url.username().is_empty()
         && url.password().is_none();
+    let fallback_proxies = if allow_mirrors
+        && req.window.is_none()
+        && req.mirrors.is_empty()
+        && final_url.is_none()
+        && spec.proxy == crate::ProxyConfig::None
+        && req.http != crate::HttpPreference::Http3Experimental
+        && super::fetcher::fallback_destination(&url)
+    {
+        cfg.fallback_proxies
+            .iter()
+            .filter_map(|v| super::client::normalize_fallback_proxy(v))
+            .take(5)
+            .collect()
+    } else {
+        Vec::new()
+    };
     Ok(Arc::new(HttpCtx {
         spec,
         method: req.method,
@@ -81,6 +97,8 @@ pub(crate) fn build_ctx(
         auth: AuthState::new(req.auth.clone()),
         sources: Sources::new(url, final_url, &req.mirrors),
         allow_mirrors,
+        fallback_proxies,
+        fallback_attempted: Default::default(),
         validators: Default::default(),
         probed: Default::default(),
         expect_file: req.expect_file,

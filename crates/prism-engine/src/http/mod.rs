@@ -196,6 +196,9 @@ pub(crate) struct HttpCtx {
     pub sources: Sources,
     /// Mirrors are disabled for requests carrying credentials or browser-specific context.
     pub allow_mirrors: bool,
+    /// Empty except for eligible new direct downloads.
+    pub fallback_proxies: Vec<String>,
+    pub fallback_attempted: AtomicBool,
     pub validators: Mutex<Validators>,
     /// A successful response was received (403/410 afterwards mean an expired link).
     pub probed: AtomicBool,

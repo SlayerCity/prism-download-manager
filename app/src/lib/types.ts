@@ -269,6 +269,7 @@ export interface Settings {
     username: string;
     password: string;
     bypass: string[];
+    fallbackProxies: string[];
   };
   capture: {
     enabled: boolean;
@@ -276,6 +277,7 @@ export interface Settings {
     mimeTypes: string[];
     excludedSites: string[];
     minSizeKb: number;
+    holdToCapture: boolean;
     bypassKey: "alt" | "ctrl" | "shift" | "none";
     videoButton: boolean;
     videoMinDurationSecs: number;

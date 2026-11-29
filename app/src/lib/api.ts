@@ -283,6 +283,8 @@ export const api = {
   upsertCategory: (category: Category) => invoke<Category[]>("upsert_category", { category }),
   deleteCategory: (id: string) => invoke<Category[]>("delete_category", { id }),
 
+  galleryDlAvailable: () => invoke<boolean>("gallery_dl_available"),
+  downloadGallery: (url: string, destination: string) => invoke<string>("download_gallery", { url, destination }),
   grabberProjects: () => invoke<GrabberProject[]>("grabber_projects"),
   startGrabber: (projectId: string | null, name: string, config: GrabberConfig) =>
     invoke<GrabberProject>("start_grabber", { projectId, name, config }),

@@ -250,6 +250,8 @@ fn main() {
             commands::upsert_category,
             commands::delete_category,
             commands::grabber_projects,
+            commands::gallery_dl_available,
+            commands::download_gallery,
             commands::start_grabber,
             commands::stop_grabber,
             commands::delete_grabber_project,

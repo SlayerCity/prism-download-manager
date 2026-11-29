@@ -1238,5 +1238,16 @@
   "Try automatic router port forwarding (UPnP or NAT-PMP)": "Essayer la redirection automatique de port du routeur (UPnP ou NAT-PMP)",
   "When enabled, Prism asks a compatible router to forward its incoming BitTorrent port using UPnP or NAT-PMP. Restart Prism to apply; off by default.": "Prism demande à un routeur compatible de rediriger son port BitTorrent entrant via UPnP ou NAT-PMP. Redémarrez Prism pour appliquer le réglage ; désactivé par défaut.",
   "This is the local listener; router or firewall reachability isn't checked.": "Cela indique uniquement l’écoute locale ; l’accès via le routeur ou le pare-feu n’est pas vérifié.",
-  "Local listening port": "Port d’écoute local"
+  "Local listening port": "Port d’écoute local",
+  "Gallery download failed": "Échec du téléchargement de la galerie",
+  "Gallery download finished": "Galerie téléchargée",
+  "Site-specific galleries": "Galeries propres à chaque site",
+  "Uses Prism-managed gallery-dl for public HTTPS galleries. The first run installs the helper. This runs separately from the download queue and requires direct connections.": "Utilise gallery-dl, géré par Prism, pour les galeries HTTPS publiques. L’outil s’installe à la première utilisation. Le téléchargement se fait hors de la file et nécessite une connexion directe.",
+  "Downloading gallery…": "Téléchargement de la galerie…",
+  "Download with gallery-dl": "Télécharger avec gallery-dl",
+  "Fallback proxies": "Proxys de secours",
+  "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "Facultatif. Les proxys peuvent voir la destination. Seuls les téléchargements HTTPS simples sont retentés, en cas d’échec de la connexion initiale.",
+  "Hold to capture": "Maintenir la touche pour capturer",
+  "Capture with key": "Capturer avec une touche",
+  "Hold this key while clicking a download link to let Prism capture it.": "Maintenez cette touche en cliquant sur un lien de téléchargement pour que Prism l’intercepte."
 }

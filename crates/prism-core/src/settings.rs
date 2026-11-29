@@ -335,6 +335,8 @@ pub struct Proxy {
     pub password: String,
     /// Hosts that bypass the proxy (wildcards allowed).
     pub bypass: Vec<String>,
+    /// An empty list disables anonymous direct-to-proxy retries.
+    pub fallback_proxies: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -359,6 +361,7 @@ pub struct Capture {
     /// Do not capture files smaller than this (KiB, 0 = no minimum).
     pub min_size_kb: u64,
     pub bypass_key: BypassKey,
+    pub hold_to_capture: bool,
     pub video_button: bool,
     /// Show the floating button only for videos at least this many seconds long (0 = always).
     pub video_min_duration_secs: u32,
@@ -402,6 +405,7 @@ impl Default for Capture {
             ],
             min_size_kb: 0,
             bypass_key: BypassKey::Alt,
+            hold_to_capture: false,
             video_button: true,
             video_min_duration_secs: 0,
         }
@@ -582,6 +586,19 @@ impl Default for Video {
 impl Settings {
     /// Normalize user-entered public tracker URLs before saving or starting the session.
     pub fn validate(&mut self) -> anyhow::Result<()> {
+        if self.proxy.fallback_proxies.len() > 5 {
+            anyhow::bail!("Use no more than 5 fallback proxies");
+        }
+        let mut proxies = Vec::new();
+        for raw in &self.proxy.fallback_proxies {
+            let proxy = prism_engine::normalize_fallback_proxy(raw).context(
+                "Enter HTTP, HTTPS or socks5h proxy URLs without credentials, paths, or parameters",
+            )?;
+            if !proxies.contains(&proxy) {
+                proxies.push(proxy);
+            }
+        }
+        self.proxy.fallback_proxies = proxies;
         if self.torrent.public_trackers.len() > 100 {
             anyhow::bail!("Use no more than 100 public tracker URLs");
         }

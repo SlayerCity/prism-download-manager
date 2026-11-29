@@ -2,6 +2,7 @@
 import { api } from '../shared/api';
 import { COMPACT_VIDEO_BUTTON_KEY, STATE_KEY, VIDEO_BUTTON_OPACITY_KEY, normalizeState, normalizeVideoButtonOpacity } from '../shared/settings';
 import { initBypass, setBypassKey } from './bypass';
+import { loadedImagePreviews, localPreview } from './preview';
 import { VideoButton } from './video-button';
 
 declare global {
@@ -17,7 +18,7 @@ if (!window.__prismContentLoaded) {
 
   const apply = (raw: unknown) => {
     const st = normalizeState(raw);
-    setBypassKey(st.settings.bypassKey);
+    setBypassKey(st.settings.bypassKey, st.settings.holdToCapture);
     button.setVideoSites(st.settings.videoSites);
     button.setExcludedSites(st.settings.excludedSites);
     const enable = () => button.setEnabled(st.settings.showVideoButton);
@@ -40,7 +41,15 @@ if (!window.__prismContentLoaded) {
     if (changes[STATE_KEY]) apply(changes[STATE_KEY].newValue);
   });
   // Context menu "Download with Prism" on a video that has no downloadable URL (blob:).
-  api.runtime.onMessage.addListener((msg: { kind?: string } | undefined, _sender, sendResponse) => {
+  api.runtime.onMessage.addListener((msg: { kind?: string; url?: string } | undefined, sender, sendResponse) => {
+    if (msg?.kind === 'loadedImagePreviews' && sender.id === api.runtime.id) {
+      sendResponse(loadedImagePreviews());
+      return false;
+    }
+    if (msg?.kind === 'localMediaPreview' && sender.id === api.runtime.id && typeof msg.url === 'string') {
+      sendResponse(localPreview(msg.url));
+      return false;
+    }
     if (msg?.kind !== 'showVideoMenu') return false;
     sendResponse({ ok: button.openForContextMenu() });
     return false;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import {
   decideCapture,
   fileExtension,
@@ -119,4 +119,15 @@ describe('settings normalization', () => {
     expect(normalizeState(null).settingsSource).toBe('app');
     expect(normalizeState({ settingsSource: 'local', paused: true }).paused).toBe(true);
   });
+});
+
+
+test('hold to capture preserves normal filters and requires explicit intent', () => {
+  const candidate = { url: 'https://example.com/test.zip' };
+  const s = normalizeSettings({ holdToCapture: true, extensions: ['zip'] });
+  const context = { paused: false, bypass: false };
+  expect(decideCapture(candidate, s, context).capture).toBe(false);
+  expect(decideCapture(candidate, s, { ...context, captureIntent: true }).capture).toBe(true);
+  expect(decideCapture(candidate, { ...s, bypassKey: 'none' }, { ...context, captureIntent: true }).capture).toBe(false);
+  expect(decideCapture(candidate, { ...s, excludedSites: ['example.com'] }, { ...context, captureIntent: true }).capture).toBe(false);
 });

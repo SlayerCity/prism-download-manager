@@ -19,6 +19,7 @@ export interface RequestInfo {
   origin?: string;
   cookie?: string;
   ts: number;
+  startedAt?: number;
 }
 
 const TTL_MS = 60_000;
@@ -66,6 +67,7 @@ export function initRequestTracking(): void {
         origin: header(d.requestHeaders, 'origin'),
         cookie: header(d.requestHeaders, 'cookie'),
         ts: Date.now(),
+        startedAt: prev?.startedAt ?? d.timeStamp,
         ...(prev ? { originalUrl: prev.originalUrl ?? prev.url } : {}),
       };
       byId.set(d.requestId, info);

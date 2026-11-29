@@ -10,7 +10,7 @@
  * cancels `Content-Disposition: attachment` navigations before the download
  * starts; `downloads.onCreated` + cancel/erase is the backstop for the rest.
  */
-import { BypassTracker } from '../shared/bypass';
+import { BypassTracker, CaptureIntentTracker } from '../shared/bypass';
 import { api } from '../shared/api';
 import type { NativeError } from '../shared/correlator';
 import type { DownloadRequest } from '../shared/protocol';
@@ -19,10 +19,11 @@ import { showUnreachable } from './badge';
 import { cookieHeaderFor, tabInfo, userAgent } from './context';
 import { CAPTURE_HANDOFF_TIMEOUT_MS } from '../shared/timeouts';
 import { native } from './native';
-import { type RequestInfo, requestByUrl } from './requests';
+import { type RequestInfo, requestById, requestByUrl } from './requests';
 import { getState } from './state';
 
 export const bypass = new BypassTracker();
+export const captureIntent = new CaptureIntentTracker();
 
 /** Timing of the last hand-off (exposed for diagnostics / e2e). */
 export const lastCapture: { url?: string; decidedMs?: number; deliveredMs?: number; result?: string } = {};
@@ -54,8 +55,9 @@ interface HandOffInput {
 export async function maybeHandOff({ candidate, req, incognito }: HandOffInput): Promise<boolean> {
   const t0 = performance.now();
   const st = await getState();
-  const isBypass = bypass.isActive([candidate.url, candidate.finalUrl, req?.originalUrl]);
-  const decision = decideCapture(candidate, st.settings, { paused: st.paused, bypass: isBypass });
+  const urls = [candidate.url, candidate.finalUrl, req?.originalUrl];
+  const optedIn = st.settings.holdToCapture && !!req && captureIntent.consume([req.originalUrl ?? req.url], req.tabId, req.frameId, req.startedAt ?? req.ts);
+  const decision = decideCapture(candidate, st.settings, { paused: st.paused, bypass: bypass.isActive(urls), captureIntent: optedIn });
   lastCapture.url = candidate.url;
   lastCapture.decidedMs = performance.now() - t0;
   delete lastCapture.deliveredMs;
@@ -195,7 +197,7 @@ export function initFirefoxCapture(): void {
       const cd = h('content-disposition');
       if (!isAttachment(cd)) return {}; // inline responses: left to downloads.onCreated
       const len = Number(h('content-length'));
-      const req = requestByUrl(d.url);
+      const req = requestById(d.requestId);
       const filename = filenameFromContentDisposition(cd) || filenameFromUrl(d.url) || undefined;
       const pageUrl = d.documentUrl || d.originUrl;
       return maybeHandOff({

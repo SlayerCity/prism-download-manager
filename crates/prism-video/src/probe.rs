@@ -215,9 +215,19 @@ pub(crate) fn sweep_stale_cookie_files() {
 }
 
 fn last_error(stderr: &str) -> String {
-    let errs: Vec<&str> = stderr.lines().filter(|l| l.starts_with("ERROR:")).collect();
-    if let Some(e) = errs.last() {
-        return e.trim_start_matches("ERROR:").trim().to_string();
+    if let Some(e) = stderr
+        .lines()
+        .rev()
+        .find_map(|l| l.trim_start().strip_prefix("ERROR:"))
+    {
+        return e.trim().to_string();
+    }
+    // A fatal Python startup error often ends with `<no Python frame>`; returning that
+    // footer hides the failure and suggests incorrectly that this is a website error.
+    if stderr.lines().any(|l| {
+        l.trim_start().starts_with("Fatal Python error:") || l.trim() == "<no Python frame>"
+    }) {
+        return "yt-dlp's Python runtime crashed before it could inspect the video. Check Settings → Video & streams for the selected yt-dlp runtime.".into();
     }
     stderr
         .lines()
@@ -368,6 +378,19 @@ pub(crate) async fn run_job(
         ..Default::default()
     });
     Ok(path)
+}
+
+#[cfg(test)]
+#[test]
+fn summarizes_python_runtime_crash_instead_of_traceback_footer() {
+    let traceback =
+        "Fatal Python error: startup failed\nCurrent thread 0x00000000:\n    <no Python frame>\n";
+    assert!(last_error(traceback).contains("Python runtime crashed"));
+    assert!(!last_error(traceback).contains("<no Python frame>"));
+    assert_eq!(
+        last_error("[download] ...\nERROR: HTTP Error 403: Forbidden\n"),
+        "HTTP Error 403: Forbidden"
+    );
 }
 
 #[cfg(test)]

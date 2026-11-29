@@ -11,6 +11,7 @@ pub mod categories;
 pub mod clipboard;
 pub mod db;
 pub mod events;
+pub mod gallery_dl;
 pub mod grabber;
 pub mod huggingface;
 pub mod ipc;

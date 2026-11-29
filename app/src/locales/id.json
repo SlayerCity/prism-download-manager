@@ -1192,5 +1192,16 @@
   "Try automatic router port forwarding (UPnP or NAT-PMP)": "Coba penerusan port router otomatis (UPnP atau NAT-PMP)",
   "When enabled, Prism asks a compatible router to forward its incoming BitTorrent port using UPnP or NAT-PMP. Restart Prism to apply; off by default.": "Prism akan meminta router yang kompatibel meneruskan port BitTorrent masuk melalui UPnP atau NAT-PMP. Mulai ulang Prism agar berlaku; nonaktif secara default.",
   "This is the local listener; router or firewall reachability isn't checked.": "Ini hanya menunjukkan listener lokal; keterjangkauan melalui router atau firewall tidak diperiksa.",
-  "Local listening port": "Port dengar lokal"
+  "Local listening port": "Port dengar lokal",
+  "Gallery download failed": "Pengunduhan galeri gagal",
+  "Gallery download finished": "Galeri selesai diunduh",
+  "Site-specific galleries": "Galeri khusus situs",
+  "Uses Prism-managed gallery-dl for public HTTPS galleries. The first run installs the helper. This runs separately from the download queue and requires direct connections.": "Menggunakan gallery-dl yang dikelola Prism untuk galeri HTTPS publik. Alat ini dipasang saat pertama kali digunakan. Unduhan berjalan di luar antrean dan memerlukan koneksi langsung.",
+  "Downloading gallery…": "Mengunduh galeri…",
+  "Download with gallery-dl": "Unduh dengan gallery-dl",
+  "Fallback proxies": "Proksi cadangan",
+  "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "Opsional. Proksi dapat melihat tujuan. Hanya unduhan HTTPS biasa yang dicoba ulang, dan hanya jika koneksi awal gagal.",
+  "Hold to capture": "Tahan tombol untuk menangkap",
+  "Capture with key": "Tangkap dengan tombol",
+  "Hold this key while clicking a download link to let Prism capture it.": "Tahan tombol ini saat mengeklik tautan unduhan agar Prism menanganinya."
 }

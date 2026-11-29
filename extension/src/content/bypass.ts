@@ -7,11 +7,13 @@ import { sendInternal } from '../shared/api';
 import type { BypassKey } from '../shared/protocol';
 
 let key: BypassKey = 'alt';
+let holdToCapture = false;
 let lastSent = '';
 let lastSentAt = 0;
 
-export function setBypassKey(k: BypassKey): void {
+export function setBypassKey(k: BypassKey, capture = false): void {
   key = k;
+  holdToCapture = capture;
 }
 
 function held(e: MouseEvent): boolean {
@@ -42,6 +44,13 @@ function onPointer(e: MouseEvent): void {
   if (key === 'none' || !held(e)) return;
   const url = linkFrom(e);
   const now = Date.now();
+  if (holdToCapture) {
+    // Only a real click on a specific link opts in; never a page-wide marker.
+    if (e.type !== 'mousedown' && e.isTrusted && url && /^https?:/i.test(url)) {
+      void sendInternal({ kind: 'captureIntent', url, ts: now });
+    }
+    return;
+  }
   const sig = url ?? '';
   // mousedown + click for the same link → one message.
   if (sig === lastSent && now - lastSentAt < 1000) return;

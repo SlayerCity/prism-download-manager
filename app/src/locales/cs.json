@@ -1261,5 +1261,16 @@
   "Try automatic router port forwarding (UPnP or NAT-PMP)": "Zkusit automatické přesměrování portu na routeru (UPnP nebo NAT-PMP)",
   "When enabled, Prism asks a compatible router to forward its incoming BitTorrent port using UPnP or NAT-PMP. Restart Prism to apply; off by default.": "Prism požádá kompatibilní router o přesměrování příchozího portu BitTorrentu přes UPnP nebo NAT-PMP. Pro použití restartujte Prism; ve výchozím nastavení je vypnuto.",
   "This is the local listener; router or firewall reachability isn't checked.": "Zobrazuje pouze místní naslouchání; dostupnost přes router nebo firewall se nekontroluje.",
-  "Local listening port": "Místní naslouchací port"
+  "Local listening port": "Místní naslouchací port",
+  "Gallery download failed": "Stažení galerie selhalo",
+  "Gallery download finished": "Galerie byla stažena",
+  "Site-specific galleries": "Galerie podle webu",
+  "Uses Prism-managed gallery-dl for public HTTPS galleries. The first run installs the helper. This runs separately from the download queue and requires direct connections.": "Pro veřejné galerie na HTTPS používá gallery-dl spravovaný Prismem. Pomocný nástroj se nainstaluje při prvním použití. Stahování probíhá mimo frontu a vyžaduje přímé připojení.",
+  "Downloading gallery…": "Stahování galerie…",
+  "Download with gallery-dl": "Stáhnout přes gallery-dl",
+  "Fallback proxies": "Záložní proxy",
+  "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "Volitelné. Proxy vidí cíl. Opakují se jen běžná stahování přes HTTPS, a to pouze při selhání počátečního připojení.",
+  "Hold to capture": "Převzít při podržení klávesy",
+  "Capture with key": "Převzít pomocí klávesy",
+  "Hold this key while clicking a download link to let Prism capture it.": "Při kliknutí na odkaz ke stažení podržte tuto klávesu, aby Prism stahování převzal."
 }

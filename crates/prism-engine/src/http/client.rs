@@ -69,10 +69,35 @@ fn proxy_url(
     Ok(u.to_string())
 }
 
+/// Accepts only explicitly entered, unauthenticated proxy endpoints (no extra URL parts).
+pub fn normalize_fallback_proxy(input: &str) -> Option<String> {
+    let input = input.trim();
+    if input.len() > 512 || input.contains(['@', '\r', '\n', '\t', '\\']) {
+        return None;
+    }
+    let url = url::Url::parse(input).ok()?;
+    (matches!(url.scheme(), "http" | "https" | "socks5h")
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port_or_known_default().is_some_and(|p| p != 0)
+        && matches!(url.path(), "" | "/")
+        && url.query().is_none()
+        && url.fragment().is_none())
+    .then(|| url.to_string())
+}
+
 /// Builds a dedicated client. HTTP/1.1-only clients open exactly one connection per
 /// concurrent request, which — with one client per worker — means one socket per worker,
 /// reused across that worker's sequential range requests.
 pub(crate) fn build_client(spec: &ClientSpec) -> Result<reqwest::Client, EngineError> {
+    build_client_with_redirects(spec, true)
+}
+
+pub(crate) fn build_client_with_redirects(
+    spec: &ClientSpec,
+    redirects: bool,
+) -> Result<reqwest::Client, EngineError> {
     let mut tls = spec.tls.clone();
     tls.alpn_protocols = match spec.http {
         HttpPreference::Http1Only => vec![b"http/1.1".to_vec()],
@@ -86,7 +111,11 @@ pub(crate) fn build_client(spec: &ClientSpec) -> Result<reqwest::Client, EngineE
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_nodelay(true)
         .tcp_keepalive(Duration::from_secs(30))
-        .redirect(Policy::limited(MAX_REDIRECTS))
+        .redirect(if redirects {
+            Policy::limited(MAX_REDIRECTS)
+        } else {
+            Policy::none()
+        })
         .referer(false)
         .user_agent(spec.user_agent.clone());
     b = match spec.http {
@@ -157,6 +186,27 @@ mod tests {
             "socks5h://u:p%20w@h:1080"
         );
         assert!(proxy_url("http://[bad", &None, &None, false).is_err());
+    }
+
+    #[test]
+    fn anonymous_fallback_proxy_endpoints_only() {
+        assert_eq!(
+            normalize_fallback_proxy("http://proxy.example:8080").as_deref(),
+            Some("http://proxy.example:8080/")
+        );
+        assert!(normalize_fallback_proxy("socks5h://proxy.example:1080").is_some());
+        for invalid in [
+            "socks5://proxy.example:1080",
+            "socks5h://proxy.example",
+            "http://proxy.example:0",
+            "http://user:secret@proxy.example",
+            "http://proxy.example/other",
+            "http://proxy.example/?q=x",
+            "http://proxy.example/#x",
+            "proxy.example:8080",
+        ] {
+            assert!(normalize_fallback_proxy(invalid).is_none(), "{invalid}");
+        }
     }
 
     #[test]

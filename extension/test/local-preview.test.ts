@@ -1,0 +1,41 @@
+import { describe, expect, it, vi } from 'vitest';
+import { loadedImagePreviews, localPreview } from '../src/content/preview';
+
+const url = 'https://example.org/video.mp4';
+const frame = 'data:image/jpeg;base64,aGVsbG8=';
+function fixture(readyState = 2, output = () => frame) {
+  const draw = vi.fn();
+  const canvas = { width: 0, height: 0, getContext: () => ({ drawImage: draw }), toDataURL: output };
+  const video = { currentSrc: url, readyState, videoWidth: 1920, videoHeight: 1080 };
+  const doc = { location: new URL(url), querySelectorAll: vi.fn(() => [video]), createElement: () => canvas };
+  return { doc: doc as unknown as Document, query: doc.querySelectorAll, canvas, draw, video };
+}
+
+describe('popup local preview', () => {
+  it('uses only the existing loaded same-origin video and bounds its thumbnail', () => {
+    const { doc, canvas, draw, video } = fixture();
+    expect(localPreview(url, doc)).toEqual({ frame, width: 1920, height: 1080 });
+    expect([canvas.width, canvas.height]).toEqual([240, 135]);
+    expect(draw).toHaveBeenCalledWith(video, 0, 0, 240, 135);
+  });
+  it('does not access cross-origin or unloaded video and falls back for origin-unclean frames', () => {
+    const { doc, query, draw } = fixture(1);
+    expect(localPreview('https://other.example/video.mp4', doc)).toBeNull();
+    expect(query).not.toHaveBeenCalled();
+    expect(localPreview(url, doc)).toBeNull();
+    expect(draw).not.toHaveBeenCalled();
+    expect(localPreview(url, fixture(2, () => { throw new Error('SecurityError'); }).doc)).toBeNull();
+  });
+});
+
+
+describe('loaded page image previews', () => {
+  it('skips duplicate, cross-origin, unloaded, and tiny images without fetching', () => {
+    const { doc, query, draw } = fixture();
+    const good = { currentSrc: 'https://example.org/a.jpg', complete: true, naturalWidth: 640, naturalHeight: 480, alt: 'Landscape' };
+    query.mockReturnValue([good, good, { ...good, currentSrc: 'https://other.example/b.jpg' }, { ...good, currentSrc: 'https://example.org/c.jpg', complete: false }, { ...good, currentSrc: 'https://example.org/d.jpg', naturalWidth: 1 }] as unknown as ReturnType<typeof query>);
+    expect(loadedImagePreviews(doc)).toEqual([{ frame, width: 640, height: 480, label: 'Landscape' }]);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(draw).toHaveBeenCalledWith(good, 0, 0, 240, 180);
+  });
+});

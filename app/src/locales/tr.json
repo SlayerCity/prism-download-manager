@@ -1215,5 +1215,16 @@
   "Try automatic router port forwarding (UPnP or NAT-PMP)": "Otomatik yönlendirici port yönlendirmesini dene (UPnP veya NAT-PMP)",
   "When enabled, Prism asks a compatible router to forward its incoming BitTorrent port using UPnP or NAT-PMP. Restart Prism to apply; off by default.": "Prism, uyumlu bir yönlendiriciden gelen BitTorrent bağlantı noktasını UPnP veya NAT-PMP ile yönlendirmesini ister. Uygulamak için Prism’i yeniden başlatın; varsayılan olarak kapalıdır.",
   "This is the local listener; router or firewall reachability isn't checked.": "Bu yalnızca yerel dinleyiciyi gösterir; yönlendirici veya güvenlik duvarı erişimi denetlenmez.",
-  "Local listening port": "Yerel dinleme bağlantı noktası"
+  "Local listening port": "Yerel dinleme bağlantı noktası",
+  "Gallery download failed": "Galeri indirilemedi",
+  "Gallery download finished": "Galeri indirildi",
+  "Site-specific galleries": "Siteye özel galeriler",
+  "Uses Prism-managed gallery-dl for public HTTPS galleries. The first run installs the helper. This runs separately from the download queue and requires direct connections.": "Herkese açık HTTPS galerileri için Prism tarafından yönetilen gallery-dl kullanılır. Araç ilk kullanımda yüklenir. İndirme kuyruktan bağımsız çalışır ve doğrudan bağlantı gerektirir.",
+  "Downloading gallery…": "Galeri indiriliyor…",
+  "Download with gallery-dl": "gallery-dl ile indir",
+  "Fallback proxies": "Yedek proxy’ler",
+  "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "İsteğe bağlı. Proxy’ler hedefi görebilir. Yalnızca ilk bağlantı başarısız olursa basit HTTPS indirmeleri yeniden denenir.",
+  "Hold to capture": "Yakalamak için tuşu basılı tut",
+  "Capture with key": "Tuşla yakala",
+  "Hold this key while clicking a download link to let Prism capture it.": "Prism’in indirmeyi yakalaması için indirme bağlantısına tıklarken bu tuşu basılı tutun."
 }

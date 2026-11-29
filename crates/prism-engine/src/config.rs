@@ -44,6 +44,8 @@ pub struct EngineConfig {
     pub temp_suffix: String,
     /// Proxy used when a request does not specify one (default: system proxy).
     pub default_proxy: ProxyConfig,
+    /// Ordered, opt-in proxy endpoints for anonymous direct HTTP downloads.
+    pub fallback_proxies: Vec<String>,
     /// Optional global cap of simultaneous connections to one host across all downloads.
     pub max_connections_per_host: Option<u16>,
     /// How long a learned per-host connection limit is remembered (default 24 h).
@@ -69,6 +71,7 @@ impl Default for EngineConfig {
             max_retries: 10,
             temp_suffix: ".prismpart".into(),
             default_proxy: ProxyConfig::System,
+            fallback_proxies: Vec::new(),
             max_connections_per_host: None,
             host_limit_ttl: Duration::from_secs(24 * 3600),
             ffmpeg_path: None,

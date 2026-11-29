@@ -1307,5 +1307,16 @@
   "Try automatic router port forwarding (UPnP or NAT-PMP)": "جرّب إعادة توجيه منفذ الموجّه تلقائيًا (UPnP أو NAT-PMP)",
   "When enabled, Prism asks a compatible router to forward its incoming BitTorrent port using UPnP or NAT-PMP. Restart Prism to apply; off by default.": "سيطلب Prism من موجّه متوافق إعادة توجيه منفذ BitTorrent الوارد باستخدام UPnP أو NAT-PMP. أعد تشغيل Prism لتطبيق الإعداد؛ الميزة معطّلة افتراضيًا.",
   "This is the local listener; router or firewall reachability isn't checked.": "يعرض هذا المستمع المحلي فقط؛ ولا يتحقق من إمكانية الوصول عبر جهاز التوجيه أو جدار الحماية.",
-  "Local listening port": "منفذ الاستماع المحلي"
+  "Local listening port": "منفذ الاستماع المحلي",
+  "Gallery download failed": "تعذّر تنزيل المعرض",
+  "Gallery download finished": "اكتمل تنزيل المعرض",
+  "Site-specific galleries": "معارض خاصة بالمواقع",
+  "Uses Prism-managed gallery-dl for public HTTPS galleries. The first run installs the helper. This runs separately from the download queue and requires direct connections.": "يستخدم Prism أداة gallery-dl التي يديرها لتنزيل المعارض العامة عبر HTTPS. تُثبَّت الأداة عند أول استخدام. يعمل التنزيل خارج قائمة الانتظار ويتطلب اتصالًا مباشرًا.",
+  "Downloading gallery…": "جارٍ تنزيل المعرض…",
+  "Download with gallery-dl": "تنزيل باستخدام gallery-dl",
+  "Fallback proxies": "خوادم وكيلة احتياطية",
+  "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "اختياري. يمكن للخوادم الوكيلة رؤية الوجهة. لا تُعاد محاولة التنزيل إلا لتنزيلات HTTPS العادية وعند فشل الاتصال الأولي.",
+  "Hold to capture": "اضغط باستمرار لالتقاط التنزيل",
+  "Capture with key": "التقاط باستخدام مفتاح",
+  "Hold this key while clicking a download link to let Prism capture it.": "اضغط باستمرار على هذا المفتاح أثناء النقر على رابط تنزيل لكي يلتقطه Prism."
 }
