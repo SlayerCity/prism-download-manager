@@ -16,9 +16,12 @@ mod windows;
 use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::manager::{Core, CoreOptions, NewItem};
 use prism_core::settings::Settings;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
 
 pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 /// Started with `--background` / `--minimized` (autostart at login passes `--background`).
@@ -92,10 +95,43 @@ fn main() {
             let core = tauri::async_runtime::block_on(Core::start(CoreOptions::default()))
                 .map_err(|e| format!("Prism failed to start: {e:#}"))?;
             app.manage(core.clone());
+            let completion_notifications = Arc::new(CompletionNotificationTargets::default());
+            let notification_targets = completion_notifications.clone();
+            let action_app = handle.clone();
+            let action_core = core.clone();
+            handle.notification().on_action(move |action| {
+                if action.action_id() != "tap" {
+                    return;
+                }
+                let Some(notification) = action.notification() else {
+                    return;
+                };
+                let Some(item_id) = notification_targets.take(notification.id()) else {
+                    return;
+                };
+                let Some(item) = action_core.item(&item_id) else {
+                    return;
+                };
+                let Some(path) = completion_file_to_open(&item) else {
+                    tracing::warn!(
+                        "completion notification target is no longer available: {}",
+                        item.id
+                    );
+                    return;
+                };
+                if let Err(e) = action_app
+                    .opener()
+                    .open_path(path.to_string_lossy(), None::<&str>)
+                {
+                    tracing::error!(
+                        "could not open the file from its completion notification: {e}"
+                    );
+                }
+            })?;
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
             mac_menu(&handle)?;
-            spawn_event_forwarder(handle.clone(), core.clone());
+            spawn_event_forwarder(handle.clone(), core.clone(), completion_notifications);
             let galleries = core.clone();
             let scheduler =
                 tauri::async_runtime::spawn(async move { galleries.gallery_scheduler().await });
@@ -534,7 +570,11 @@ fn encode_path(s: &str) -> String {
     s.bytes().map(|b| format!("{b:02x}")).collect()
 }
 
-fn spawn_event_forwarder(app: AppHandle, core: Core) {
+fn spawn_event_forwarder(
+    app: AppHandle,
+    core: Core,
+    completion_notifications: Arc<CompletionNotificationTargets>,
+) {
     let mut rx = core.subscribe();
     tauri::async_runtime::spawn(async move {
         let mut was_active = None::<bool>;
@@ -562,6 +602,7 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
                 &mut was_active,
                 &mut last_tooltip,
                 &mut opened_progress,
+                &completion_notifications,
             );
             let _ = app.emit("core", &event);
         }
@@ -600,6 +641,78 @@ fn maybe_open_progress_window(
     }
 }
 
+/// Correlates a desktop toast click with the completed download while Prism is running.
+/// The OS notification id is only an opaque key; never trust its displayed body as an item id.
+struct CompletionNotificationTargets {
+    next_id: AtomicI32,
+    items: Mutex<HashMap<i32, String>>,
+}
+
+impl Default for CompletionNotificationTargets {
+    fn default() -> Self {
+        Self {
+            next_id: AtomicI32::new(1),
+            items: Mutex::default(),
+        }
+    }
+}
+
+impl CompletionNotificationTargets {
+    fn insert(&self, item_id: String) -> i32 {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        self.items
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, item_id);
+        id
+    }
+
+    fn take(&self, notification_id: i32) -> Option<String> {
+        self.items
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&notification_id)
+    }
+
+    fn remove(&self, notification_id: i32) {
+        self.items
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&notification_id);
+    }
+}
+
+fn completion_file_to_open(item: &prism_core::model::DownloadItem) -> Option<std::path::PathBuf> {
+    if item.status != prism_core::model::Status::Completed || item.trashed {
+        return None;
+    }
+    let path = item.path();
+    path.is_file().then_some(path)
+}
+
+fn notify_completion(
+    app: &AppHandle,
+    settings: &Settings,
+    targets: &CompletionNotificationTargets,
+    item: &prism_core::model::DownloadItem,
+) {
+    if !settings.general.notifications {
+        return;
+    }
+    let notification_id = targets.insert(item.id.clone());
+    if let Err(e) = app
+        .notification()
+        .builder()
+        .id(notification_id)
+        .title(i18n::tr("Download complete", &[]))
+        .body(&item.file_name)
+        .show()
+    {
+        targets.remove(notification_id);
+        tracing::warn!("could not show the download completion notification: {e}");
+    }
+}
+
 fn side_effects(
     app: &AppHandle,
     core: &Core,
@@ -607,6 +720,7 @@ fn side_effects(
     was_active: &mut Option<bool>,
     last_tooltip: &mut std::time::Instant,
     opened_progress: &mut std::collections::HashSet<String>,
+    completion_notifications: &CompletionNotificationTargets,
 ) {
     let settings = core.settings();
     let notify = |title: &str, body: &str| {
@@ -651,7 +765,7 @@ fn side_effects(
             } else if settings.general.show_completion_dialog {
                 let _ = windows::open(app, "complete", Some(&item.id));
             } else {
-                notify("Download complete", &item.file_name);
+                notify_completion(app, &settings, completion_notifications, item);
             }
         }
         CoreEvent::Failed(item) => {
@@ -815,8 +929,51 @@ fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
 
 #[cfg(test)]
 mod tests {
-    use super::{mica_dark, open_targets};
+    use super::{CompletionNotificationTargets, completion_file_to_open, mica_dark, open_targets};
+    use prism_core::model::{DownloadItem, Status};
     use prism_core::settings::Theme;
+
+    #[test]
+    fn completion_notification_target_is_consumed_once() {
+        let targets = CompletionNotificationTargets::default();
+        let first = targets.insert("first-item".into());
+        let second = targets.insert("second-item".into());
+        assert_ne!(first, second);
+        assert_eq!(targets.take(first).as_deref(), Some("first-item"));
+        assert_eq!(targets.take(first), None);
+        assert_eq!(targets.take(second).as_deref(), Some("second-item"));
+    }
+
+    #[test]
+    fn completion_toast_only_opens_a_retained_completed_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("done.txt"), "ok").unwrap();
+        let item = DownloadItem {
+            file_name: "done.txt".into(),
+            save_dir: dir.path().to_path_buf(),
+            status: Status::Completed,
+            ..Default::default()
+        };
+        assert_eq!(
+            completion_file_to_open(&item),
+            Some(dir.path().join("done.txt"))
+        );
+        let trashed = DownloadItem {
+            trashed: true,
+            ..item.clone()
+        };
+        assert_eq!(completion_file_to_open(&trashed), None);
+        let active = DownloadItem {
+            status: Status::Downloading,
+            ..item.clone()
+        };
+        assert_eq!(completion_file_to_open(&active), None);
+        let missing = DownloadItem {
+            file_name: "missing.txt".into(),
+            ..item
+        };
+        assert_eq!(completion_file_to_open(&missing), None);
+    }
 
     #[test]
     fn mica_follows_the_theme() {
