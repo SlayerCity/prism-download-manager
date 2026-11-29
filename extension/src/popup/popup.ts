@@ -195,9 +195,18 @@ async function showPreview(button: HTMLButtonElement): Promise<void> {
   if (current) { current.remove(); button.setAttribute('aria-expanded', 'false'); return; }
   button.disabled = true;
   try {
-    const result = await api.tabs.sendMessage(tabId, { kind: 'localMediaPreview', url: media.url }, { frameId: 0 }) as { frame?: string; width?: number; height?: number; duration?: number } | null;
+    const result = await api.tabs.sendMessage(tabId, { kind: 'localMediaPreview', url: media.url }, { frameId: 0 }) as { frame?: string; width?: number; height?: number; duration?: number; title?: string } | null;
     if (!button.isConnected) return;
-    if (!result?.frame || result.frame.length > 96 * 1024 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(result.frame)) {
+    const frame = typeof result?.frame === 'string' && result.frame.length <= 96 * 1024
+      && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(result.frame) ? result.frame : null;
+    const title = typeof result?.title === 'string' ? result.title.trim().slice(0, 120) : '';
+    const { width, height } = result ?? {};
+    const dimensions = typeof width === 'number' && typeof height === 'number'
+      && Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0
+      ? `${width} × ${height}` : '';
+    const seconds = typeof result?.duration === 'number' && Number.isFinite(result.duration) && result.duration > 0
+      ? Math.floor(result.duration) : null;
+    if (!frame && !title && !dimensions && seconds === null) {
       toast('No loaded preview available for this video');
       return;
     }
@@ -205,15 +214,14 @@ async function showPreview(button: HTMLButtonElement): Promise<void> {
     app.querySelector('[data-act=preview][aria-expanded=true]')?.setAttribute('aria-expanded', 'false');
     const preview = document.createElement('div');
     preview.className = 'media-preview';
-    const image = document.createElement('img');
-    image.src = result.frame;
-    image.alt = 'Video preview';
-    preview.append(image);
-    if (result.width && result.height) preview.append(` ${result.width} × ${result.height}`);
-    if (result.duration && Number.isFinite(result.duration)) {
-      const seconds = Math.floor(result.duration);
-      preview.append(` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
+    if (frame) {
+      const image = document.createElement('img');
+      image.src = frame;
+      image.alt = 'Video preview';
+      preview.append(image);
     }
+    const metadata = [title, dimensions, seconds === null ? '' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`];
+    preview.append(metadata.filter(Boolean).join(' · '));
     row.append(preview);
     button.setAttribute('aria-expanded', 'true');
   } catch { toast('No loaded preview available for this video'); }

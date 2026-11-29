@@ -39,7 +39,7 @@ function sameOriginSource(raw: string, doc: Document): URL | null {
 }
 
 /** Use a decoded frame or poster already in the active page, without fetching or starting playback. */
-export function localPreview(raw: string, doc: Document = document) {
+export function localPreview(raw: string, doc: Document = document): { frame?: string; width?: number; height?: number; duration?: number; title?: string } | null {
   const source = sameOriginSource(raw, doc);
   if (!source) return null;
   const video = Array.from(doc.querySelectorAll('video')).slice(0, 256).find((v) => v.currentSrc === source.href);
@@ -53,6 +53,18 @@ export function localPreview(raw: string, doc: Document = document) {
       img.complete && img.naturalWidth > 0 && img.naturalHeight > 0 && img.currentSrc === poster.href);
     if (image) preview = frameOf(image, image.naturalWidth, image.naturalHeight, doc);
   }
-  if (!preview) return null;
-  return Number.isFinite(video.duration) && video.duration > 0 ? { ...preview, duration: video.duration } : preview;
+  const title = [video.getAttribute('aria-label'), video.getAttribute('title')]
+    .map((value) => value?.replace(/[\s\u202a-\u202e\u2066-\u2069]+/g, ' ').trim().slice(0, 120))
+    .find(Boolean);
+  const dimensions = video.readyState >= 1 && video.videoWidth > 0 && video.videoHeight > 0
+    ? { width: video.videoWidth, height: video.videoHeight } : {};
+  const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined;
+  if (!preview && !title && !dimensions.width && !duration) return null;
+  // A poster's pixel dimensions aren't the resolution of the video.
+  return {
+    ...(preview ? { frame: preview.frame } : {}),
+    ...dimensions,
+    ...(duration ? { duration } : {}),
+    ...(title ? { title } : {}),
+  };
 }
