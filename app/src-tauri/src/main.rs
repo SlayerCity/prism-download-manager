@@ -255,6 +255,7 @@ fn main() {
             commands::delete_category,
             commands::grabber_projects,
             commands::gallery_dl_available,
+            commands::gallery_dl_scanning_available,
             commands::download_gallery,
             commands::gallery_subscriptions,
             commands::add_gallery_subscription,

@@ -134,12 +134,17 @@ async fn managed_binary(root: &Path, asset: &Asset) -> Result<PathBuf> {
     Ok(final_path)
 }
 
-pub fn ensure_allowed(settings: &crate::settings::Settings) -> Result<()> {
+fn ensure_direct(settings: &crate::settings::Settings) -> Result<()> {
     ensure!(
         settings.proxy.mode == crate::settings::ProxyMode::None
             && settings.proxy.fallback_proxies.is_empty(),
         "Gallery downloads are blocked while a Prism proxy is configured"
     );
+    Ok(())
+}
+
+pub fn ensure_allowed(settings: &crate::settings::Settings) -> Result<()> {
+    ensure_direct(settings)?;
     ensure!(
         !settings.antivirus.enabled,
         "Gallery downloads are blocked while Prism antivirus scanning is enabled"
@@ -151,9 +156,123 @@ pub(crate) fn try_acquire() -> Option<tokio::sync::MutexGuard<'static, ()>> {
     RUN.try_lock().ok()
 }
 
-pub async fn download(input: &str, destination: &Path) -> Result<PathBuf> {
+pub fn supports_one_shot_scanning() -> bool {
+    cfg!(target_os = "linux") && available()
+}
+
+pub async fn download(
+    input: &str,
+    destination: &Path,
+    settings: &crate::settings::Settings,
+) -> Result<PathBuf> {
+    ensure_direct(settings)?;
     let _guard = try_acquire().context("Another gallery download is running")?;
-    download_locked(input, destination, None).await
+    if !settings.antivirus.enabled {
+        return download_locked(input, destination, None).await;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use crate::settings::AntivirusKind;
+        ensure!(
+            supports_one_shot_scanning(),
+            "Gallery scanning is unavailable on this platform"
+        );
+        ensure!(
+            settings.antivirus.kind != AntivirusKind::Custom
+                || crate::antivirus::split_args(&settings.antivirus.args)
+                    .iter()
+                    .any(|arg| arg.contains("{file}")),
+            "The custom antivirus arguments must include {file}",
+            file = "{file}"
+        );
+        ensure!(destination.is_absolute(), "Choose a destination folder");
+        let destination = fs::canonicalize(destination)
+            .await
+            .context("The selected folder is not available")?;
+        let stage = private_stage(&destination)?;
+        let staged = download_locked(input, stage.path(), None)
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!("Gallery download did not finish; no files were published")
+            })?;
+        scan_and_publish(&staged, &destination, &settings.antivirus).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    bail!("Gallery downloads are blocked while Prism antivirus scanning is enabled")
+}
+
+#[cfg(target_os = "linux")]
+fn private_stage(destination: &Path) -> Result<tempfile::TempDir> {
+    use std::os::unix::fs::PermissionsExt;
+    let stage = tempfile::Builder::new()
+        .prefix(".prism-gallery-")
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(destination)
+        .context("Could not create private gallery staging")?;
+    ensure!(
+        std::fs::symlink_metadata(stage.path())?
+            .permissions()
+            .mode()
+            & 0o077
+            == 0,
+        "The selected folder does not support private gallery staging"
+    );
+    Ok(stage)
+}
+
+#[cfg(target_os = "linux")]
+async fn scan_and_publish(
+    staged: &Path,
+    destination: &Path,
+    cfg: &crate::settings::Antivirus,
+) -> Result<PathBuf> {
+    use crate::antivirus::{ScanResult, scan};
+    use std::os::unix::fs::MetadataExt;
+    let mut pending = vec![staged.to_owned()];
+    let mut files = Vec::new();
+    let mut total = 0;
+    while let Some(dir) = pending.pop() {
+        let mut entries = fs::read_dir(dir).await?;
+        while let Some(entry) = entries.next_entry().await? {
+            total += 1;
+            ensure!(total <= 2048, "Gallery output has too many paths to scan");
+            let ty = entry.file_type().await?;
+            if ty.is_dir() {
+                pending.push(entry.path());
+            } else {
+                let meta = fs::symlink_metadata(entry.path()).await?;
+                ensure!(
+                    ty.is_file() && meta.is_file() && meta.nlink() == 1,
+                    "Gallery output has an unsupported file type"
+                );
+                files.push(entry.path());
+            }
+        }
+    }
+    ensure!(
+        !files.is_empty(),
+        "gallery-dl did not find downloadable files"
+    );
+    for file in files {
+        match scan(cfg, &file).await {
+            ScanResult::Clean | ScanResult::Skipped => {}
+            ScanResult::Infected { .. } => {
+                bail!("Gallery files were not published: the scanner detected a threat")
+            }
+            ScanResult::Error { .. } => {
+                bail!("Gallery files were not published: antivirus scanning failed")
+            }
+        }
+    }
+    let output = destination.join(
+        staged
+            .file_name()
+            .context("Gallery output is missing a name")?,
+    );
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    renameat_with(CWD, staged, CWD, &output, RenameFlags::NOREPLACE)
+        .context("Could not publish the scanned gallery without overwriting existing files")?;
+    Ok(output)
 }
 
 pub(crate) async fn download_locked(
@@ -274,6 +393,49 @@ mod tests {
             assert!(public_gallery(invalid).is_err(), "{invalid}");
         }
     }
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn scanned_gallery_only_publishes_clean_regular_files_without_overwriting() {
+        use crate::settings::{Antivirus, AntivirusKind};
+        let root = tempfile::tempdir().unwrap();
+        let private = private_stage(root.path()).unwrap();
+        let staged = private.path().join("gallery");
+        let output = root.path().join("gallery");
+        fs::create_dir(&staged).await.unwrap();
+        fs::write(staged.join("test.jpg"), b"fixture")
+            .await
+            .unwrap();
+        let mut cfg = Antivirus {
+            enabled: true,
+            kind: AntivirusKind::Custom,
+            command: "/bin/false".into(),
+            args: "{file}".into(),
+            ..Antivirus::default()
+        };
+        assert!(scan_and_publish(&staged, root.path(), &cfg).await.is_err());
+        assert!(!output.exists());
+        cfg.command = "/nonexistent/prism-test-scanner".into();
+        assert!(scan_and_publish(&staged, root.path(), &cfg).await.is_err());
+        assert!(!output.exists());
+        cfg.command = "/bin/true".into();
+        std::os::unix::fs::symlink(staged.join("test.jpg"), staged.join("link")).unwrap();
+        assert!(scan_and_publish(&staged, root.path(), &cfg).await.is_err());
+        fs::remove_file(staged.join("link")).await.unwrap();
+        fs::hard_link(staged.join("test.jpg"), staged.join("link"))
+            .await
+            .unwrap();
+        assert!(scan_and_publish(&staged, root.path(), &cfg).await.is_err());
+        fs::remove_file(staged.join("link")).await.unwrap();
+        fs::create_dir(&output).await.unwrap();
+        assert!(scan_and_publish(&staged, root.path(), &cfg).await.is_err());
+        fs::remove_dir(&output).await.unwrap();
+        assert_eq!(
+            scan_and_publish(&staged, root.path(), &cfg).await.unwrap(),
+            output
+        );
+        assert_eq!(fs::read(output.join("test.jpg")).await.unwrap(), b"fixture");
+    }
+
     #[test]
     fn rejects_changed_runtime_bytes() {
         let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";

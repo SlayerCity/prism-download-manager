@@ -166,3 +166,10 @@ Video metadata (#192): on-demand previews now show the matched video element’s
 - The upstream open issue list was checked again on November 29; it still lists the 19 issues enumerated above. No upstream changes were made.
 
 Validation for the subtitle follow-up: 48 prism-video library tests passed (two environment-dependent tests ignored), 16 plan tests and eight postprocess tests passed, including local FFmpeg fixtures. Formatting and diff checks passed.
+
+### Linux one-shot gallery antivirus support
+
+- #65: On Linux x86-64, one-shot public galleries now download into a private directory under the selected destination when Prism antivirus is enabled. Prism validates the staged tree, rejects links and special files, and uses the existing scanner and its extension selection. A detection or scan error prevents publication. On success the whole gallery directory is renamed into the destination without replacing an existing path. The custom scanner must accept the file path via `{file}`. The tests use controlled scanner exits, not a live antivirus engine.
+- Subscribers and other platforms still fail closed with antivirus enabled. A scheduled run needs a recoverable archive and directory publication transaction before scanning can be supported there. Gallery proxy settings also remain blocked pending enforced helper and child-process routing. These settings are never silently disabled.
+- Core unit suite: 95 passed, including staging, clean/detected/error outcomes, path validation and no-overwrite publication. Frontend: 81 tests, typecheck and build passed; the native Linux app compile check also passed. Chromium mocked IPC exercised both scanning capability states and confirmed subscription and proxy gates remain in force.
+- Upstream snapshot: 19 open issues, same issue numbers listed above. No upstream changes were made.

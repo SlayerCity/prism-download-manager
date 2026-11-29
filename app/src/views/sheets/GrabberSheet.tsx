@@ -59,11 +59,16 @@ export function GrabberSheet({ projectId }: { projectId?: string | null }) {
   const [pid, setPid] = useState<string | null>(existing?.id ?? null);
   const [live, setLive] = useState<Live>({ pages: existing?.results.pages ?? 0, queued: 0, errors: 0, current: "", running: !!existing?.results.running, files: existing?.results.files ?? [] });
   const settings = useApp((s) => s.settings);
-  const galleryBlocked = !settings || settings.proxy.mode !== "none" || settings.proxy.fallbackProxies.length > 0 || settings.antivirus.enabled;
+  const [galleryScanning, setGalleryScanning] = useState(false);
+  const proxyBlocked = !settings || settings.proxy.mode !== "none" || settings.proxy.fallbackProxies.length > 0;
+  const galleryBlocked = proxyBlocked || (!!settings?.antivirus.enabled && !galleryScanning);
+  const subscriptionBlocked = proxyBlocked || !!settings?.antivirus.enabled;
   const [galleryAvailable, setGalleryAvailable] = useState(false);
   const [galleryBusy, setGalleryBusy] = useState(false);
   useEffect(() => {
-    if (inTauri) void api.galleryDlAvailable().then(setGalleryAvailable, () => {});
+    if (!inTauri) return;
+    void api.galleryDlAvailable().then(setGalleryAvailable, () => {});
+    void api.galleryDlScanningAvailable().then(setGalleryScanning, () => {});
   }, []);
   const downloadGallery = async () => {
     setGalleryBusy(true);
@@ -177,7 +182,7 @@ export function GrabberSheet({ projectId }: { projectId?: string | null }) {
               <Field label={t("Gallery subscriptions")} hint={t("Checks the first 100 gallery items while Prism is running. Requires direct connections and no Prism antivirus scan. Pausing does not stop a run in progress.")}>
                 <div className="row3">
                   <NumberField value={galleryHours} onCommit={setGalleryHours} label={t("Interval in hours")} min={1} max={168} suffix={t("hours")} />
-                  <button type="button" className="btn" disabled={galleryBlocked || subscriptionBusy || !validUrl || !!cfg.login || !!cfg.cookies.trim()} onClick={() => void subscribe()}>
+                  <button type="button" className="btn" disabled={subscriptionBlocked || subscriptionBusy || !validUrl || !!cfg.login || !!cfg.cookies.trim()} onClick={() => void subscribe()}>
                     {t("Subscribe to gallery")}
                   </button>
                 </div>

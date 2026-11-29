@@ -753,13 +753,17 @@ pub fn gallery_dl_available() -> bool {
 }
 
 #[tauri::command]
+pub fn gallery_dl_scanning_available() -> bool {
+    prism_core::gallery_dl::supports_one_shot_scanning()
+}
+
+#[tauri::command]
 pub async fn download_gallery(
     core: State<'_, Core>,
     url: String,
     destination: PathBuf,
 ) -> CmdResult<PathBuf> {
-    prism_core::gallery_dl::ensure_allowed(&core.settings()).map_err(err)?;
-    prism_core::gallery_dl::download(&url, &destination)
+    prism_core::gallery_dl::download(&url, &destination, &core.settings())
         .await
         .map_err(err)
 }

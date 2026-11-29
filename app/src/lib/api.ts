@@ -295,6 +295,7 @@ export const api = {
   deleteCategory: (id: string) => invoke<Category[]>("delete_category", { id }),
 
   galleryDlAvailable: () => invoke<boolean>("gallery_dl_available"),
+  galleryDlScanningAvailable: () => invoke<boolean>("gallery_dl_scanning_available"),
   downloadGallery: (url: string, destination: string) => invoke<string>("download_gallery", { url, destination }),
   gallerySubscriptions: () => invoke<GallerySubscription[]>("gallery_subscriptions"),
   addGallerySubscription: (url: string, destination: string, hours: number) => invoke<GallerySubscription[]>("add_gallery_subscription", { url, destination, hours }),
