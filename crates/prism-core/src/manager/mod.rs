@@ -383,10 +383,11 @@ impl Core {
         let db = Db::open(&opts.data_dir.join("prism.db")).context("open database")?;
         restrict_permissions(&opts.data_dir);
 
-        let settings: Settings = db
+        let mut settings: Settings = db
             .get_setting("settings")?
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        settings.capture.upgrade_default_extensions();
 
         let mut categories = db.categories()?;
         if categories.is_empty() {
@@ -1759,7 +1760,8 @@ impl Core {
     }
 
     pub fn import_settings(&self, text: &str) -> Result<Settings> {
-        let s: Settings = serde_json::from_str(text).context("not a Prism settings file")?;
+        let mut s: Settings = serde_json::from_str(text).context("not a Prism settings file")?;
+        s.capture.upgrade_default_extensions();
         self.replace_settings(s)
     }
 

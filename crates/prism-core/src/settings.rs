@@ -6,7 +6,7 @@
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -371,10 +371,35 @@ pub const DEFAULT_CAPTURE_EXTENSIONS: &[&str] = &[
     "3gp", "7z", "aac", "ace", "aif", "aiff", "apk", "appimage", "arj", "asf", "avi", "avif",
     "bin", "bmp", "bz2", "cab", "deb", "dmg", "exe", "flac", "flv", "gif", "gz", "gzip", "img",
     "iso", "jpeg", "jpg", "lzh", "m4a", "m4v", "mkv", "mov", "mp3", "mp4", "mpa", "mpe", "mpeg",
-    "mpg", "msi", "msix", "msu", "ogg", "ogv", "opus", "pdf", "pkg", "png", "ppt", "pptx", "qt",
-    "r00", "r01", "ra", "rar", "rm", "rmvb", "rpm", "sea", "sit", "sitx", "svg", "tar", "tgz",
-    "tif", "tiff", "torrent", "wav", "webp", "webm", "wma", "wmv", "xz", "z", "zip", "zst",
+    "mpg", "mrpack", "msi", "msix", "msu", "ogg", "ogv", "opus", "pdf", "pext", "pkg", "png",
+    "ppt", "pptx", "pthm", "qt", "r00", "r01", "ra", "rar", "rm", "rmvb", "rpm", "sea", "sit",
+    "sitx", "svg", "tar", "tgz", "tif", "tiff", "torrent", "wav", "webp", "webm", "wma", "wmv",
+    "xz", "z", "zip", "zst",
 ];
+
+impl Capture {
+    /// Add newly supported download types to an untouched built-in default list without
+    /// overriding an explicitly customized capture list.
+    pub(crate) fn upgrade_default_extensions(&mut self) -> bool {
+        const ADDED: &[&str] = &["mrpack", "pext", "pthm"];
+        let previous: BTreeSet<_> = DEFAULT_CAPTURE_EXTENSIONS
+            .iter()
+            .filter(|ext| !ADDED.contains(ext))
+            .map(|ext| (*ext).to_string())
+            .collect();
+        let configured: BTreeSet<_> = self
+            .extensions
+            .iter()
+            .map(|ext| ext.trim_start_matches('.').to_ascii_lowercase())
+            .collect();
+        if configured != previous {
+            return false;
+        }
+        self.extensions
+            .extend(ADDED.iter().map(|ext| (*ext).to_string()));
+        true
+    }
+}
 
 impl Default for Capture {
     fn default() -> Self {
@@ -662,6 +687,9 @@ mod tests {
         assert_eq!(s.downloads.max_connections, 32);
         assert!(s.capture.extensions.iter().any(|e| e == "zip"));
         assert!(s.capture.extensions.iter().any(|e| e == "png"));
+        for ext in ["mrpack", "pext", "pthm"] {
+            assert!(s.capture.extensions.iter().any(|e| e == ext));
+        }
         assert!(s.capture.mime_types.iter().any(|m| m == "image/"));
         assert!(s.torrent.public_trackers.is_empty());
         assert_eq!(s.torrent.listen_port, 0);
@@ -670,6 +698,26 @@ mod tests {
             !s.torrent.seed_completed,
             "seeding stays opt-in for older settings"
         );
+    }
+
+    #[test]
+    fn capture_default_upgrade_adds_game_package_types_without_overriding_custom_lists() {
+        let mut legacy = Capture::default();
+        legacy
+            .extensions
+            .retain(|ext| !["mrpack", "pext", "pthm"].contains(&ext.as_str()));
+        assert!(legacy.upgrade_default_extensions());
+        for ext in ["mrpack", "pext", "pthm"] {
+            assert!(legacy.extensions.iter().any(|item| item == ext));
+        }
+        assert!(!legacy.upgrade_default_extensions());
+
+        let mut custom = Capture {
+            extensions: vec!["zip".into()],
+            ..Capture::default()
+        };
+        assert!(!custom.upgrade_default_extensions());
+        assert_eq!(custom.extensions, ["zip"]);
     }
 
     #[test]

@@ -81,6 +81,11 @@ describe('decideCapture', () => {
     expect(decideCapture({ url: 'https://x.com/photo.png', filename: 'photo.png', mime: 'image/png' }, S, ctx).capture).toBe(true);
     expect(decideCapture({ url: 'https://x.com/download?id=1', mime: 'image/jpeg' }, S, ctx).capture).toBe(true);
   });
+  it('captures newly supported game package downloads by default', () => {
+    for (const ext of ['mrpack', 'pext', 'pthm']) {
+      expect(decideCapture({ url: `https://x.com/file.${ext}` }, S, ctx).capture).toBe(true);
+    }
+  });
   it('captures listed types', () => {
     expect(decideCapture(base, S, ctx).capture).toBe(true);
     expect(decideCapture({ url: 'https://x.com/get?id=1', mime: 'video/mp4' }, S, ctx).capture).toBe(true);
