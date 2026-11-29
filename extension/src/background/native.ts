@@ -87,7 +87,8 @@ export class NativeClient {
     opts: RequestOptions = {},
   ): Promise<ReplyMap[K]> {
     const timeoutMs = opts.timeoutMs ?? 3000;
-    const id = this.corr.nextId();
+    // Keep the same globally unique operation ID on the port and one-shot paths.
+    const id = msg.type === 'download' ? crypto.randomUUID() : this.corr.nextId();
     const envelope = { ...msg, id, ...(opts.noLaunch ? { noLaunch: true } : {}) };
     try {
       if (Date.now() < this.hostMissingUntil && this.lastMissingError) throw this.lastMissingError;

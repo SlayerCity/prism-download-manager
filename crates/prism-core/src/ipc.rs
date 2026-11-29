@@ -9,11 +9,16 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::watch;
+use uuid::Uuid;
 
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -34,6 +39,67 @@ pub struct IpcInfo {
 struct AppState {
     token: Arc<String>,
     handler: Arc<dyn IpcHandler>,
+    downloads: Arc<parking_lot::Mutex<HashMap<Uuid, DownloadReply>>>,
+}
+
+struct DownloadReply {
+    created: Instant,
+    receiver: watch::Receiver<Option<Value>>,
+}
+
+impl AppState {
+    /// A native port can disconnect after Prism handled a download but before the browser
+    /// got the reply. A one-shot replay must share the request already accepted by this app.
+    async fn dispatch(&self, body: Value) -> Value {
+        let id = body
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| Uuid::parse_str(id).ok());
+        let Some(id) = id.filter(|_| body.get("type").and_then(Value::as_str) == Some("download"))
+        else {
+            return self.handler.handle(body).await;
+        };
+        let mut receiver = {
+            let mut downloads = self.downloads.lock();
+            let now = Instant::now();
+            downloads.retain(|_, cached| {
+                now.duration_since(cached.created) < Duration::from_secs(90)
+                    || (cached.receiver.borrow().is_none() && cached.receiver.has_changed().is_ok())
+            });
+            if let Some(cached) = downloads.get(&id) {
+                cached.receiver.clone()
+            } else {
+                if downloads.len() >= 2048 {
+                    return json!({"ok": false, "error": {"code": "app_busy", "message": "Too many recent browser downloads"}});
+                }
+                let (sender, receiver) = watch::channel(None);
+                downloads.insert(
+                    id,
+                    DownloadReply {
+                        created: now,
+                        receiver: receiver.clone(),
+                    },
+                );
+                // Finish independently of the original connection, so the replay can await it.
+                let handler = self.handler.clone();
+                tokio::spawn(async move {
+                    sender.send_replace(Some(handler.handle(body).await));
+                });
+                receiver
+            }
+        };
+        loop {
+            if let Some(reply) = receiver.borrow_and_update().clone() {
+                return reply;
+            }
+            if receiver.changed().await.is_err() {
+                if let Some(reply) = receiver.borrow().clone() {
+                    return reply;
+                }
+                return json!({"ok": false, "error": {"code": "app_error", "message": "Browser download did not finish processing"}});
+            }
+        }
+    }
 }
 
 pub struct IpcServer {
@@ -55,6 +121,7 @@ impl IpcServer {
         let state = AppState {
             token: Arc::new(token.clone()),
             handler,
+            downloads: Default::default(),
         };
         let app = Router::new()
             .route("/v1/health", get(health))
@@ -163,7 +230,7 @@ async fn message(
         );
     }
     let id = body.get("id").cloned();
-    let mut reply = state.handler.handle(body).await;
+    let mut reply = state.dispatch(body).await;
     if let (Some(id), Some(obj)) = (id, reply.as_object_mut()) {
         obj.entry("id").or_insert(id);
     }
@@ -213,5 +280,48 @@ mod tests {
         assert_eq!(ok["id"], 7);
         drop(server);
         assert!(!file.exists());
+    }
+    struct CountingHandler(Arc<std::sync::atomic::AtomicUsize>);
+    impl IpcHandler for CountingHandler {
+        fn handle(&self, _message: Value) -> BoxFuture<Value> {
+            let count = self.0.clone();
+            Box::pin(async move {
+                let seq = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::task::yield_now().await;
+                json!({"ok": true, "downloadId": seq})
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn download_replay_reuses_the_reply_without_deduplicating_separate_requests() {
+        let dir = tempfile::tempdir().unwrap();
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let server = IpcServer::start(
+            Arc::new(CountingHandler(count.clone())),
+            &dir.path().join("ipc.json"),
+            "1.0.0",
+        )
+        .await
+        .unwrap();
+        let url = format!("http://127.0.0.1:{}/v1/message", server.info.port);
+        let client = reqwest::Client::new();
+        let post = |id| {
+            let request = client
+                .post(&url)
+                .bearer_auth(&server.info.token)
+                .json(&json!({"id": id, "type": "download", "url": "https://example.org/file"}));
+            async move { request.send().await.unwrap().json::<Value>().await.unwrap() }
+        };
+        let id = Uuid::new_v4().to_string();
+        let (first, replay) = tokio::join!(post(id.clone()), post(id.clone()));
+        assert_eq!(first, replay);
+        assert_eq!(first["id"], id);
+        assert_eq!(post(id).await, first);
+        assert_ne!(
+            post(Uuid::new_v4().to_string()).await["downloadId"],
+            first["downloadId"]
+        );
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 }

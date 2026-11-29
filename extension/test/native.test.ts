@@ -102,6 +102,19 @@ describe('NativeClient', () => {
     expect(chromeMock.runtime.connectNative).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps a download operation ID on the fallback and gives a separate click a new ID', async () => {
+    nextBehavior = (_m, p) => queueMicrotask(() => p.die('Native host has exited.'));
+    const c = new NativeClient();
+    const message = { type: 'download', url: 'https://example.org/file', userAgent: 'test', incognito: false, source: 'capture' } as const;
+    await c.request(message);
+    const sent = ports[0]!.posted[0]!.id;
+    expect(sent).toMatch(/^[0-9a-f-]{36}$/);
+    expect(chromeMock.runtime.sendNativeMessage.mock.calls[0]?.[1].id).toBe(sent);
+    nextBehavior = null;
+    await c.request(message);
+    expect(ports[1]!.posted[0]!.id).not.toBe(sent);
+  });
+
   it('times out', async () => {
     nextBehavior = () => {};
     const c = new NativeClient();
