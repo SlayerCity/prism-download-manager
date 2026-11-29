@@ -1,3 +1,4 @@
+import { directVideoPreviewUrl, loadVideoPreview } from './video-preview';
 import { audioPreviewUrl } from './audio-preview';
 import { api, sendInternal } from '../shared/api';
 import { icons, prismMark } from '../shared/icons';
@@ -70,6 +71,7 @@ function mediaMeta(m: MediaItem): string {
 function render(): void {
   if (!state) return;
   stopAudioPreview();
+  stopVideoPlayback();
   const { connection, media, state: st } = state;
   const capturing = st.settings.captureEnabled && !st.paused;
   app.innerHTML = `
@@ -99,6 +101,7 @@ function render(): void {
                   <span class="tx"><span class="name" title="${esc(m.url)}">${esc(m.name)}</span><span class="meta">${esc(mediaMeta(m))}</span></span>
                   ${m.kind === 'video' && state?.tabUrl && samePreviewOrigin(m.url, state.tabUrl) ? `<button class="btn" data-act="preview" data-key="${esc(m.key)}" aria-label="Preview video" aria-expanded="false">${icons.film(14)}</button>` : ''}
                   ${m.kind === 'audio' && state?.tabUrl && audioPreviewUrl(m.url, state.tabUrl) ? `<button class="btn" data-act="preview-audio" data-key="${esc(m.key)}" aria-pressed="false" title="Play an anonymous audio preview">Play</button>` : ''}
+                  ${m.kind === 'video' && state?.tabUrl && directVideoPreviewUrl(m.url, state.tabUrl) ? `<button class="btn" data-act="preview-play-video" data-key="${esc(m.key)}" aria-pressed="false" title="Load up to 16 MiB without credentials">Play</button>` : ''}
                   <button class="btn" data-act="media" data-key="${esc(m.key)}">${icons.download(14)}Download</button>
                 </div>`,
               )
@@ -187,7 +190,7 @@ async function showPreview(button: HTMLButtonElement): Promise<void> {
   const media = state?.media.find((m) => m.key === button.dataset.key);
   const row = button.closest('.media');
   if (!media || !row) return;
-  const current = row.querySelector('.media-preview');
+  const current = row.querySelector('.media-preview:not(.video-playback)');
   if (current) { current.remove(); button.setAttribute('aria-expanded', 'false'); return; }
   button.disabled = true;
   try {
@@ -197,7 +200,7 @@ async function showPreview(button: HTMLButtonElement): Promise<void> {
       toast('No loaded preview available for this video');
       return;
     }
-    app.querySelector('.media-preview')?.remove();
+    app.querySelector('.media-preview:not(.video-playback)')?.remove();
     app.querySelector('[data-act=preview][aria-expanded=true]')?.setAttribute('aria-expanded', 'false');
     const preview = document.createElement('div');
     preview.className = 'media-preview';
@@ -260,6 +263,7 @@ function playAudioPreview(button: HTMLButtonElement): void {
   const url = media?.kind === 'audio' && state?.tabUrl ? audioPreviewUrl(media.url, state.tabUrl) : null;
   if (!url) return;
   stopAudioPreview();
+  stopVideoPlayback();
   const audio = document.createElement('audio');
   audio.crossOrigin = 'anonymous';
   audio.preload = 'none';
@@ -277,12 +281,69 @@ function playAudioPreview(button: HTMLButtonElement): void {
   void audio.play().catch(failed);
 }
 
-window.addEventListener('pagehide', stopAudioPreview);
+let videoPlayback: { controller: AbortController; button: HTMLButtonElement; panel?: HTMLDivElement; objectUrl?: string } | null = null;
+
+function stopVideoPlayback(): void {
+  const current = videoPlayback;
+  if (!current) return;
+  videoPlayback = null;
+  current.controller.abort();
+  current.panel?.querySelector('video')?.pause();
+  current.panel?.remove();
+  if (current.objectUrl) URL.revokeObjectURL(current.objectUrl);
+  current.button.textContent = 'Play';
+  current.button.setAttribute('aria-pressed', 'false');
+}
+
+async function playVideoPreview(button: HTMLButtonElement): Promise<void> {
+  if (videoPlayback?.button === button) { stopVideoPlayback(); return; }
+  const media = state?.media.find((m) => m.key === button.dataset.key);
+  const tabUrl = state?.tabUrl;
+  const row = button.closest('.media');
+  if (media?.kind !== 'video' || !tabUrl || !row) return;
+  stopVideoPlayback();
+  stopAudioPreview();
+  const controller = new AbortController();
+  const current: NonNullable<typeof videoPlayback> = { controller, button };
+  videoPlayback = current;
+  button.textContent = 'Cancel';
+  button.setAttribute('aria-pressed', 'true');
+  const timeout = window.setTimeout(() => controller.abort(), 20_000);
+  const failed = () => {
+    if (videoPlayback !== current) return;
+    stopVideoPlayback();
+    toast('Anonymous preview unavailable for this video');
+  };
+  try {
+    const blob = await loadVideoPreview(media.url, tabUrl, controller.signal);
+    if (!button.isConnected || videoPlayback !== current) return;
+    const panel = document.createElement('div');
+    panel.className = 'media-preview video-playback';
+    const video = document.createElement('video');
+    video.controls = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute('aria-label', 'Video preview');
+    video.addEventListener('error', failed, { once: true });
+    current.objectUrl = URL.createObjectURL(blob);
+    video.src = current.objectUrl;
+    current.panel = panel;
+    panel.append(video);
+    row.append(panel);
+    button.textContent = 'Close';
+    // The controls remain available if the browser blocks playback after the download.
+    void video.play().catch(() => {});
+  } catch { failed(); }
+  finally { window.clearTimeout(timeout); }
+}
+
+window.addEventListener('pagehide', () => { stopAudioPreview(); stopVideoPlayback(); });
 
 app.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (el?.dataset.act === 'preview' && e.isTrusted) void showPreview(el as HTMLButtonElement);
   else if (el?.dataset.act === 'preview-audio' && e.isTrusted) playAudioPreview(el as HTMLButtonElement);
+  else if (el?.dataset.act === 'preview-play-video' && e.isTrusted) void playVideoPreview(el as HTMLButtonElement);
   else if (el?.dataset.act === 'preview-images' && e.isTrusted) void showLoadedImages(el as HTMLButtonElement);
   else if (el && !el.dataset.act?.startsWith('preview')) void act(el);
 });
