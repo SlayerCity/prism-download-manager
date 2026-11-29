@@ -12,6 +12,7 @@ import { displayName } from "../lib/present";
 import type { SniffedStream, StartMode, VideoCapture, VideoSection } from "../lib/types";
 import { attempt, toast } from "../lib/ui";
 import { MIN_PART, defaultRange, formatRange, isWhole, ltr, partSize, timelineLength } from "../lib/videoPart";
+import { subtitleFilesAfterEmbedToggle } from "../lib/video-options";
 import { pickFolder, win } from "../lib/win";
 
 type Sponsor = "off" | "mark" | "remove";
@@ -362,7 +363,10 @@ export default function VideoWindow({ id }: { id: string }) {
                     options={[{ value: "", label: t("Subtitle languages") }, ...subLangs]} />
                 )}
                 {(subs || subtitleFile) && <TextField value={langs} onChange={setLangs} label={t("Subtitle languages")} mono />}
-                <Checkbox checked={subs} onChange={setSubs}>{t("Embed subtitles")}</Checkbox>
+                <Checkbox checked={subs} onChange={(value) => {
+                  setSubs(value);
+                  setSubtitleFile((current) => subtitleFilesAfterEmbedToggle(value, current));
+                }}>{t("Embed subtitles")}</Checkbox>
                 <Checkbox checked={subtitleFile} onChange={setSubtitleFile}>{t("Save subtitle files")}</Checkbox>
               </div>
             </div>
