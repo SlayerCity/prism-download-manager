@@ -23,6 +23,17 @@ import type {
 } from "./types";
 import type { VideoChapter } from "./videoPart";
 
+export interface GallerySubscription {
+  id: string;
+  url: string;
+  destination: string;
+  intervalHours: number;
+  paused: boolean;
+  nextRunAt: number;
+  lastRunAt: number | null;
+  lastError: string | null;
+}
+
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -285,6 +296,10 @@ export const api = {
 
   galleryDlAvailable: () => invoke<boolean>("gallery_dl_available"),
   downloadGallery: (url: string, destination: string) => invoke<string>("download_gallery", { url, destination }),
+  gallerySubscriptions: () => invoke<GallerySubscription[]>("gallery_subscriptions"),
+  addGallerySubscription: (url: string, destination: string, hours: number) => invoke<GallerySubscription[]>("add_gallery_subscription", { url, destination, hours }),
+  pauseGallerySubscription: (id: string, paused: boolean) => invoke<GallerySubscription[]>("pause_gallery_subscription", { id, paused }),
+  removeGallerySubscription: (id: string) => invoke<GallerySubscription[]>("remove_gallery_subscription", { id }),
   grabberProjects: () => invoke<GrabberProject[]>("grabber_projects"),
   startGrabber: (projectId: string | null, name: string, config: GrabberConfig) =>
     invoke<GrabberProject>("start_grabber", { projectId, name, config }),

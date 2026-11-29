@@ -60,6 +60,12 @@ Free, open source, no ads, no accounts, no telemetry.
   <img src="docs/screenshots/details-window.png" width="820" alt="Prism download details: 16 live connections, file map and speed graph">
 </p>
 
+### Public gallery subscriptions
+
+On x86-64 Linux and Windows, Site Grabber can use Prism-managed gallery-dl for a one-off download or a recurring subscription. Enter a public HTTPS gallery URL, set a 1–168 hour interval, and select a destination. Prism checks the first 100 entries while it is running, including in the tray, and uses a separate download archive for each subscription to skip files it has already downloaded. Pause stops future checks, not an active one. Removing a subscription leaves downloaded files in place.
+
+Gallery-dl runs outside the ordinary download queue. Prism does not pass browser credentials and prevents gallery runs when a proxy (including fallback proxies) or Prism antivirus scanning is configured. These settings are checked again before each scheduled run.
+
 ## ⬇ Download
 
 Grab the file for your system from the **[latest release](https://github.com/FortoGraphy/prism-download-manager/releases/latest)**:

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Field, ListField, NumberField, Segmented, Stepper, Switch, TextField } from "../../components/Controls";
 import { ProgressBar } from "../../components/Visuals";
 import { Icon, type IconName } from "../../design/icons";
-import { api, inTauri, onCoreEvent } from "../../lib/api";
+import { api, inTauri, onCoreEvent, type GallerySubscription } from "../../lib/api";
 import { fileExtension, formatBytes, hostOf } from "../../lib/format";
 import { t, tk, tr } from "../../lib/i18n";
 import { fileVisual } from "../../lib/present";
@@ -74,6 +74,33 @@ export function GrabberSheet({ projectId }: { projectId?: string | null }) {
       setGalleryBusy(false);
     }
   };
+  const [galleryHours, setGalleryHours] = useState(24);
+  const [subscriptions, setSubscriptions] = useState<GallerySubscription[]>([]);
+  const [subscriptionBusy, setSubscriptionBusy] = useState(false);
+  const [subscriptionListError, setSubscriptionListError] = useState(false);
+  useEffect(() => {
+    if (!galleryAvailable || subscriptionBusy) return;
+    let current = true;
+    const refresh = () => void api.gallerySubscriptions().then((rows) => {
+      if (current) { setSubscriptions(rows); setSubscriptionListError(false); }
+    }, () => { if (current) setSubscriptionListError(true); });
+    refresh();
+    const timer = window.setInterval(refresh, 15_000);
+    return () => { current = false; window.clearInterval(timer); };
+  }, [galleryAvailable, subscriptionBusy]);
+  const changeSubscription = async (action: () => Promise<GallerySubscription[] | undefined>) => {
+    setSubscriptionBusy(true);
+    try {
+      const rows = await attempt(action(), t("Could not update gallery subscriptions"));
+      if (rows) setSubscriptions(rows);
+    } finally {
+      setSubscriptionBusy(false);
+    }
+  };
+  const subscribe = () => changeSubscription(async () => {
+    const destination = await pickFolder();
+    if (destination) return api.addGallerySubscription(cfg.startUrl.trim(), destination, galleryHours);
+  });
   const pidRef = useRef(pid);
   pidRef.current = pid;
 
@@ -139,6 +166,30 @@ export function GrabberSheet({ projectId }: { projectId?: string | null }) {
                 <button type="button" className="btn" disabled={galleryBusy || !validUrl || !!cfg.login || !!cfg.cookies.trim()} onClick={() => void downloadGallery()}>
                   {galleryBusy ? t("Downloading gallery…") : t("Download with gallery-dl")}
                 </button>
+              </Field>
+            )}
+            {galleryAvailable && (
+              <Field label={t("Gallery subscriptions")} hint={t("Checks the first 100 gallery items while Prism is running. Requires direct connections and no Prism antivirus scan. Pausing does not stop a run in progress.")}>
+                <div className="row3">
+                  <NumberField value={galleryHours} onCommit={setGalleryHours} label={t("Interval in hours")} min={1} max={168} suffix={t("hours")} />
+                  <button type="button" className="btn" disabled={subscriptionBusy || !validUrl || !!cfg.login || !!cfg.cookies.trim()} onClick={() => void subscribe()}>
+                    {t("Subscribe to gallery")}
+                  </button>
+                </div>
+                {subscriptionListError && <small role="status">{t("Could not load gallery subscriptions")}</small>}
+                {subscriptions.map((row) => (
+                  <div key={row.id} className="field">
+                    <span className="field__label" style={{ overflowWrap: "anywhere" }}>{row.url}</span>
+                    <small>{row.paused ? t("Paused") : t("Next check: {time}", { time: new Date(row.nextRunAt).toLocaleString() })} · {t("Interval: {count} h", { count: row.intervalHours })}</small>
+                    <small style={{ overflowWrap: "anywhere" }}>{row.destination}</small>
+                    {row.lastRunAt !== null && <small>{t("Last check: {time}", { time: new Date(row.lastRunAt).toLocaleString() })}</small>}
+                    {row.lastError && <small role="status">{row.lastError}</small>}
+                    <span>
+                      <button type="button" className="btn" disabled={subscriptionBusy} onClick={() => void changeSubscription(() => api.pauseGallerySubscription(row.id, !row.paused))}>{row.paused ? t("Resume") : t("Pause")}</button>{" "}
+                      <button type="button" className="btn" disabled={subscriptionBusy} onClick={() => void changeSubscription(() => api.removeGallerySubscription(row.id))}>{t("Remove subscription")}</button>
+                    </span>
+                  </div>
+                ))}
               </Field>
             )}
             <Field label={t("Project name")}>

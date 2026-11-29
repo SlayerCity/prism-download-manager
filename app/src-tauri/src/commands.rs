@@ -758,13 +758,46 @@ pub async fn download_gallery(
     url: String,
     destination: PathBuf,
 ) -> CmdResult<PathBuf> {
-    let settings = core.settings();
-    // This separate tool does not inherit the normal download engine's controls.
-    if settings.antivirus.enabled || settings.proxy.mode != prism_core::settings::ProxyMode::None {
-        return Err("Gallery downloads require direct mode and cannot bypass Prism's configured antivirus scanning".into());
-    }
+    prism_core::gallery_dl::ensure_allowed(&core.settings()).map_err(err)?;
     prism_core::gallery_dl::download(&url, &destination)
         .await
+        .map_err(err)
+}
+
+type GallerySubscriptions = Vec<prism_core::manager::GallerySubscription>;
+
+#[tauri::command]
+pub fn gallery_subscriptions(core: State<'_, Core>) -> CmdResult<GallerySubscriptions> {
+    core.gallery_subscriptions().map_err(err)
+}
+
+#[tauri::command]
+pub async fn add_gallery_subscription(
+    core: State<'_, Core>,
+    url: String,
+    destination: PathBuf,
+    hours: u16,
+) -> CmdResult<GallerySubscriptions> {
+    core.add_gallery_subscription(&url, &destination, hours)
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn pause_gallery_subscription(
+    core: State<'_, Core>,
+    id: String,
+    paused: bool,
+) -> CmdResult<GallerySubscriptions> {
+    core.set_gallery_subscription_paused(id.parse().map_err(err)?, paused)
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn remove_gallery_subscription(
+    core: State<'_, Core>,
+    id: String,
+) -> CmdResult<GallerySubscriptions> {
+    core.remove_gallery_subscription(id.parse().map_err(err)?)
         .map_err(err)
 }
 

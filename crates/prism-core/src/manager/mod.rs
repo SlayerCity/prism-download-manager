@@ -7,7 +7,9 @@
 //! (250 ms), resume checkpoints (2 s) and queue/schedule evaluation (1 s).
 
 mod capture;
+mod galleries;
 mod grab;
+pub use galleries::GallerySubscription;
 mod jobs;
 mod peek;
 mod queues;
@@ -126,6 +128,7 @@ impl State {
 
 pub(crate) struct Inner {
     pub db: Db,
+    gallery_subscriptions_lock: Mutex<()>,
     pub state: Mutex<State>,
     pub events: broadcast::Sender<CoreEvent>,
     pub engine: prism_engine::Engine,
@@ -450,6 +453,7 @@ impl Core {
         };
         let core = Core(Arc::new(Inner {
             db,
+            gallery_subscriptions_lock: Mutex::new(()),
             state: Mutex::new(state),
             events,
             engine,

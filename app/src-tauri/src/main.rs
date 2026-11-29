@@ -96,6 +96,10 @@ fn main() {
             #[cfg(target_os = "macos")]
             mac_menu(&handle)?;
             spawn_event_forwarder(handle.clone(), core.clone());
+            let galleries = core.clone();
+            let scheduler =
+                tauri::async_runtime::spawn(async move { galleries.gallery_scheduler().await });
+            app.manage(scheduler);
 
             let settings = core.settings();
             if let Some(main) = app.get_webview_window("main") {
@@ -252,6 +256,10 @@ fn main() {
             commands::grabber_projects,
             commands::gallery_dl_available,
             commands::download_gallery,
+            commands::gallery_subscriptions,
+            commands::add_gallery_subscription,
+            commands::pause_gallery_subscription,
+            commands::remove_gallery_subscription,
             commands::start_grabber,
             commands::stop_grabber,
             commands::delete_grabber_project,
@@ -334,10 +342,17 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Graceful exit: checkpoint every download, then quit.
+pub(crate) fn stop_gallery_scheduler(app: &AppHandle) {
+    if let Some(scheduler) = app.try_state::<tauri::async_runtime::JoinHandle<()>>() {
+        scheduler.abort();
+    }
+}
+
 pub async fn quit(app: &AppHandle) {
     if QUITTING.swap(true, Ordering::SeqCst) {
         return;
     }
+    stop_gallery_scheduler(app);
     if let Some(core) = app.try_state::<Core>() {
         core.shutdown().await;
     }

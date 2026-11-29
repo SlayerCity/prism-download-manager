@@ -1,4 +1,4 @@
-//! Explicit, one-shot gallery downloads using a pinned, Prism-managed gallery-dl binary.
+//! Explicit and scheduled public gallery downloads using a pinned, Prism-managed gallery-dl binary.
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -38,7 +38,7 @@ pub fn available() -> bool {
     asset().is_some()
 }
 
-fn public_gallery(input: &str) -> Result<Url> {
+pub(crate) fn public_gallery(input: &str) -> Result<Url> {
     ensure!(
         input.len() <= 2048 && !input.trim().contains(['\r', '\n', '\t']),
         "Enter a public HTTPS gallery link"
@@ -134,28 +134,81 @@ async fn managed_binary(root: &Path, asset: &Asset) -> Result<PathBuf> {
     Ok(final_path)
 }
 
+pub fn ensure_allowed(settings: &crate::settings::Settings) -> Result<()> {
+    ensure!(
+        settings.proxy.mode == crate::settings::ProxyMode::None
+            && settings.proxy.fallback_proxies.is_empty(),
+        "Gallery downloads are blocked while a Prism proxy is configured"
+    );
+    ensure!(
+        !settings.antivirus.enabled,
+        "Gallery downloads are blocked while Prism antivirus scanning is enabled"
+    );
+    Ok(())
+}
+
+pub(crate) fn try_acquire() -> Option<tokio::sync::MutexGuard<'static, ()>> {
+    RUN.try_lock().ok()
+}
+
 pub async fn download(input: &str, destination: &Path) -> Result<PathBuf> {
+    let _guard = try_acquire().context("Another gallery download is running")?;
+    download_locked(input, destination, None).await
+}
+
+pub(crate) async fn download_locked(
+    input: &str,
+    destination: &Path,
+    subscription: Option<(&Path, uuid::Uuid)>,
+) -> Result<PathBuf> {
     let url = public_gallery(input)?;
     let asset = asset().context("Prism has no managed gallery-dl binary for this platform")?;
-    let _guard = RUN
-        .try_lock()
-        .map_err(|_| anyhow::anyhow!("Another gallery download is running"))?;
     ensure!(destination.is_absolute(), "Choose a destination folder");
-    let destination = fs::canonicalize(destination)
+    let resolved = fs::canonicalize(destination)
         .await
         .context("The selected folder is not available")?;
     ensure!(
-        fs::metadata(&destination).await?.is_dir(),
+        fs::metadata(&resolved).await?.is_dir(),
         "Choose a destination folder"
     );
+    if subscription.is_some() {
+        ensure!(
+            resolved == destination,
+            "The selected folder has changed; choose it again"
+        );
+    }
     let binary = managed_binary(
         &crate::paths::tools_dir().join("gallery-dl").join(VERSION),
         &asset,
     )
     .await?;
-    let output = destination.join(format!("Prism gallery {}", uuid::Uuid::new_v4().simple()));
-    fs::create_dir(&output).await?;
+    let id = subscription.map_or_else(uuid::Uuid::new_v4, |(_, id)| id);
+    let output = resolved.join(format!("Prism gallery {}", id.simple()));
+    let mut archive = None;
+    if let Some((root, _)) = subscription {
+        match fs::create_dir(&output).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+        ensure!(
+            fs::symlink_metadata(&output).await?.is_dir()
+                && fs::canonicalize(&output).await? == output,
+            "The gallery output folder has changed"
+        );
+        fs::create_dir_all(root).await?;
+        archive = Some(
+            fs::canonicalize(root)
+                .await?
+                .join(format!("{}.sqlite3", id.simple())),
+        );
+    } else {
+        fs::create_dir(&output).await?;
+    }
     let mut command = Command::new(binary);
+    if let Some(archive) = &archive {
+        command.arg("--download-archive").arg(archive);
+    }
     command
         .args([
             "--config-ignore",
@@ -185,7 +238,8 @@ pub async fn download(input: &str, destination: &Path) -> Result<PathBuf> {
     let result = tokio::time::timeout(Duration::from_secs(600), command.status()).await;
     match result {
         Ok(Ok(status)) if status.success() => {
-            if fs::read_dir(&output).await?.next_entry().await?.is_none() {
+            if subscription.is_none() && fs::read_dir(&output).await?.next_entry().await?.is_none()
+            {
                 let _ = fs::remove_dir(&output).await;
                 bail!("gallery-dl did not find downloadable files");
             }

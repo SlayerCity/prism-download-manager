@@ -112,6 +112,7 @@ async fn install_and_restart(
 /// Checkpoint every download and remember what was running, so it continues after the restart.
 async fn shutdown_for_restart(app: &AppHandle) {
     crate::QUITTING.store(true, Ordering::SeqCst);
+    crate::stop_gallery_scheduler(app);
     if let Some(core) = app.try_state::<Core>() {
         core.shutdown_for_restart().await;
     }
