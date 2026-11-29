@@ -232,7 +232,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 width={230}
               />
             </Row>
-            <Toggle title={t("Show the completion dialog")} value={s.general.showCompletionDialog} onChange={(v) => save({ general: { showCompletionDialog: v } })} />
+            <Toggle title={t("Show the completion dialog")} hint={t("Use Prism’s dialog to open the completed file or its folder. System notifications only announce completion.")} value={s.general.showCompletionDialog} onChange={(v) => save({ general: { showCompletionDialog: v } })} />
           </Group>
           <Group title={t("Deleting")}>
             <Toggle title={t("Confirm before deleting")} value={s.general.confirmDelete} onChange={(v) => save({ general: { confirmDelete: v } })} />

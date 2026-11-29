@@ -1328,5 +1328,7 @@
   "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "اختياري. يمكن للخوادم الوكيلة رؤية الوجهة. لا تُعاد محاولة التنزيل إلا لتنزيلات HTTPS العادية وعند فشل الاتصال الأولي.",
   "Hold to capture": "اضغط باستمرار لالتقاط التنزيل",
   "Capture with key": "التقاط باستخدام مفتاح",
-  "Hold this key while clicking a download link to let Prism capture it.": "اضغط باستمرار على هذا المفتاح أثناء النقر على رابط تنزيل لكي يلتقطه Prism."
+  "Hold this key while clicking a download link to let Prism capture it.": "اضغط باستمرار على هذا المفتاح أثناء النقر على رابط تنزيل لكي يلتقطه Prism.",
+  "Gallery downloads are unavailable with the current Prism proxy or antivirus settings.": "تنزيلات المعارض غير متاحة مع إعدادات الوكيل أو مكافحة الفيروسات الحالية في Prism.",
+  "Use Prism’s dialog to open the completed file or its folder. System notifications only announce completion.": "استخدم مربع حوار Prism لفتح الملف المكتمل أو مجلده. إشعارات النظام تُعلمك بالاكتمال فقط."
 }

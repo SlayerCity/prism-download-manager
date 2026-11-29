@@ -117,5 +117,7 @@
   "Maximum seeding ratio": "Maximum seeding ratio",
   "Pause retained seeds when uploads reach this multiple of the torrent size; 0 means unlimited. Counts start with this version.": "Pause retained seeds when uploads reach this multiple of the torrent size; 0 means unlimited. Counts start with this version.",
   "This is the local listener; router or firewall reachability isn't checked.": "This is the local listener; router or firewall reachability isn't checked.",
-  "Local listening port": "Local listening port"
+  "Local listening port": "Local listening port",
+  "Gallery downloads are unavailable with the current Prism proxy or antivirus settings.": "Gallery downloads are unavailable with the current Prism proxy or antivirus settings.",
+  "Use Prism’s dialog to open the completed file or its folder. System notifications only announce completion.": "Use Prism’s dialog to open the completed file or its folder. System notifications only announce completion."
 }

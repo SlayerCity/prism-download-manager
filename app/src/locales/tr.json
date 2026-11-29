@@ -1236,5 +1236,7 @@
   "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "İsteğe bağlı. Proxy’ler hedefi görebilir. Yalnızca ilk bağlantı başarısız olursa basit HTTPS indirmeleri yeniden denenir.",
   "Hold to capture": "Yakalamak için tuşu basılı tut",
   "Capture with key": "Tuşla yakala",
-  "Hold this key while clicking a download link to let Prism capture it.": "Prism’in indirmeyi yakalaması için indirme bağlantısına tıklarken bu tuşu basılı tutun."
+  "Hold this key while clicking a download link to let Prism capture it.": "Prism’in indirmeyi yakalaması için indirme bağlantısına tıklarken bu tuşu basılı tutun.",
+  "Gallery downloads are unavailable with the current Prism proxy or antivirus settings.": "Galeri indirmeleri mevcut Prism proxy veya antivirüs ayarlarıyla kullanılamıyor.",
+  "Use Prism’s dialog to open the completed file or its folder. System notifications only announce completion.": "Tamamlanan dosyayı veya klasörünü açmak için Prism iletişim kutusunu kullanın. Sistem bildirimleri yalnızca tamamlanmayı bildirir."
 }

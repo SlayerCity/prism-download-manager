@@ -58,6 +58,8 @@ export function GrabberSheet({ projectId }: { projectId?: string | null }) {
   const [cfg, setCfg] = useState<GrabberConfig>(existing?.config ?? defaults());
   const [pid, setPid] = useState<string | null>(existing?.id ?? null);
   const [live, setLive] = useState<Live>({ pages: existing?.results.pages ?? 0, queued: 0, errors: 0, current: "", running: !!existing?.results.running, files: existing?.results.files ?? [] });
+  const settings = useApp((s) => s.settings);
+  const galleryBlocked = !settings || settings.proxy.mode !== "none" || settings.proxy.fallbackProxies.length > 0 || settings.antivirus.enabled;
   const [galleryAvailable, setGalleryAvailable] = useState(false);
   const [galleryBusy, setGalleryBusy] = useState(false);
   useEffect(() => {
@@ -161,9 +163,12 @@ export function GrabberSheet({ projectId }: { projectId?: string | null }) {
             <Field label={t("Start page")} hint={t("Prism follows links from here according to the rules on the next step.")}>
               <TextField value={cfg.startUrl} onChange={(v) => set({ startUrl: v })} label={t("Start page")} icon="globe" mono placeholder="https://example.org/gallery/" autoFocus />
             </Field>
+            {galleryAvailable && settings && galleryBlocked && (
+              <small role="status">{t("Gallery downloads are unavailable with the current Prism proxy or antivirus settings.")}</small>
+            )}
             {galleryAvailable && (
               <Field label={t("Site-specific galleries")} hint={t("Uses Prism-managed gallery-dl for public HTTPS galleries. The first run installs the helper. This runs separately from the download queue and requires direct connections.")}>
-                <button type="button" className="btn" disabled={galleryBusy || !validUrl || !!cfg.login || !!cfg.cookies.trim()} onClick={() => void downloadGallery()}>
+                <button type="button" className="btn" disabled={galleryBlocked || galleryBusy || !validUrl || !!cfg.login || !!cfg.cookies.trim()} onClick={() => void downloadGallery()}>
                   {galleryBusy ? t("Downloading gallery…") : t("Download with gallery-dl")}
                 </button>
               </Field>
@@ -172,7 +177,7 @@ export function GrabberSheet({ projectId }: { projectId?: string | null }) {
               <Field label={t("Gallery subscriptions")} hint={t("Checks the first 100 gallery items while Prism is running. Requires direct connections and no Prism antivirus scan. Pausing does not stop a run in progress.")}>
                 <div className="row3">
                   <NumberField value={galleryHours} onCommit={setGalleryHours} label={t("Interval in hours")} min={1} max={168} suffix={t("hours")} />
-                  <button type="button" className="btn" disabled={subscriptionBusy || !validUrl || !!cfg.login || !!cfg.cookies.trim()} onClick={() => void subscribe()}>
+                  <button type="button" className="btn" disabled={galleryBlocked || subscriptionBusy || !validUrl || !!cfg.login || !!cfg.cookies.trim()} onClick={() => void subscribe()}>
                     {t("Subscribe to gallery")}
                   </button>
                 </div>

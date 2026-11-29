@@ -1259,5 +1259,7 @@
   "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "Opcional. Los proxies pueden ver el destino. Solo se reintentan las descargas HTTPS simples si falla la conexión inicial.",
   "Hold to capture": "Mantener pulsada la tecla para capturar",
   "Capture with key": "Capturar con una tecla",
-  "Hold this key while clicking a download link to let Prism capture it.": "Mantén pulsada esta tecla al hacer clic en un enlace de descarga para que Prism lo capture."
+  "Hold this key while clicking a download link to let Prism capture it.": "Mantén pulsada esta tecla al hacer clic en un enlace de descarga para que Prism lo capture.",
+  "Gallery downloads are unavailable with the current Prism proxy or antivirus settings.": "Las descargas de galerías no están disponibles con la configuración actual de proxy o antivirus de Prism.",
+  "Use Prism’s dialog to open the completed file or its folder. System notifications only announce completion.": "Usa el cuadro de diálogo de Prism para abrir el archivo completado o su carpeta. Las notificaciones del sistema solo avisan de que ha terminado."
 }

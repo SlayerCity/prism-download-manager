@@ -1282,5 +1282,7 @@
   "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "Volitelné. Proxy vidí cíl. Opakují se jen běžná stahování přes HTTPS, a to pouze při selhání počátečního připojení.",
   "Hold to capture": "Převzít při podržení klávesy",
   "Capture with key": "Převzít pomocí klávesy",
-  "Hold this key while clicking a download link to let Prism capture it.": "Při kliknutí na odkaz ke stažení podržte tuto klávesu, aby Prism stahování převzal."
+  "Hold this key while clicking a download link to let Prism capture it.": "Při kliknutí na odkaz ke stažení podržte tuto klávesu, aby Prism stahování převzal.",
+  "Gallery downloads are unavailable with the current Prism proxy or antivirus settings.": "Stahování galerií není s aktuálním nastavením proxy nebo antiviru v Prismu dostupné.",
+  "Use Prism’s dialog to open the completed file or its folder. System notifications only announce completion.": "Dokončený soubor nebo jeho složku otevřete v dialogu Prismu. Systémová oznámení pouze ohlašují dokončení."
 }

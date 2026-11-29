@@ -1213,5 +1213,7 @@
   "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "Opsional. Proksi dapat melihat tujuan. Hanya unduhan HTTPS biasa yang dicoba ulang, dan hanya jika koneksi awal gagal.",
   "Hold to capture": "Tahan tombol untuk menangkap",
   "Capture with key": "Tangkap dengan tombol",
-  "Hold this key while clicking a download link to let Prism capture it.": "Tahan tombol ini saat mengeklik tautan unduhan agar Prism menanganinya."
+  "Hold this key while clicking a download link to let Prism capture it.": "Tahan tombol ini saat mengeklik tautan unduhan agar Prism menanganinya.",
+  "Gallery downloads are unavailable with the current Prism proxy or antivirus settings.": "Unduhan galeri tidak tersedia dengan pengaturan proksi atau antivirus Prism saat ini.",
+  "Use Prism’s dialog to open the completed file or its folder. System notifications only announce completion.": "Gunakan dialog Prism untuk membuka berkas yang selesai diunduh atau foldernya. Notifikasi sistem hanya memberi tahu bahwa unduhan selesai."
 }

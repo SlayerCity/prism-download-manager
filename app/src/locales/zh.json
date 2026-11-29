@@ -1213,5 +1213,7 @@
   "Optional. Proxies can see the destination. Only plain HTTPS downloads are retried, and only if the initial connection fails.": "可选。代理可以看到目标地址。仅在初始连接失败时重试普通 HTTPS 下载。",
   "Hold to capture": "按住按键以捕获",
   "Capture with key": "使用按键捕获",
-  "Hold this key while clicking a download link to let Prism capture it.": "点击下载链接时按住此键，让 Prism 接管下载。"
+  "Hold this key while clicking a download link to let Prism capture it.": "点击下载链接时按住此键，让 Prism 接管下载。",
+  "Gallery downloads are unavailable with the current Prism proxy or antivirus settings.": "Prism 当前的代理或防病毒设置不支持图库下载。",
+  "Use Prism’s dialog to open the completed file or its folder. System notifications only announce completion.": "使用 Prism 对话框打开已下载的文件或其所在文件夹。系统通知仅提示下载完成。"
 }
