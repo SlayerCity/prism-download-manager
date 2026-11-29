@@ -6,6 +6,7 @@ import { ToastHost } from "./components/ToastHost";
 import { TooltipHost } from "./components/TooltipHost";
 import { setLanguage, t } from "./lib/i18n";
 import { applyPreviewParams } from "./lib/previewParams";
+import { clampInterfaceScale } from "./lib/interface-scale";
 import { type Route, parseRoute } from "./lib/route";
 import { api, inTauri } from "./lib/api";
 import { useApp } from "./lib/store";
@@ -77,7 +78,7 @@ export function App() {
 
   useEffect(() => {
     if (!ready) return;
-    const zoom = Math.max(80, Math.min(150, scale)) / 100;
+    const zoom = clampInterfaceScale(scale) / 100;
     if (!inTauri) {
       document.documentElement.style.zoom = String(zoom);
       return;

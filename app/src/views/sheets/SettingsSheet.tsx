@@ -2,6 +2,7 @@ import { checkForUpdates } from "../UpdateBanner";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Switch, TextField } from "../../components/Controls";
+import { INTERFACE_SCALE_MAX, INTERFACE_SCALE_MIN } from "../../lib/interface-scale";
 import { BrandTile } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
@@ -635,7 +636,7 @@ function Appearance({ s }: { s: Settings }) {
         </Group>
         <Group title={t("Layout")}>
           <Row title={t("Interface scale")} hint={t("100% follows system scaling")}>
-            <NumberField value={s.appearance.interfaceScale ?? 100} min={80} max={150} suffix="%" label={t("Interface scale")} onCommit={(v) => save({ appearance: { interfaceScale: v } })} width={90} />
+            <NumberField value={s.appearance.interfaceScale ?? 100} min={INTERFACE_SCALE_MIN} max={INTERFACE_SCALE_MAX} suffix="%" label={t("Interface scale")} onCommit={(v) => save({ appearance: { interfaceScale: v } })} width={90} />
           </Row>
           <Toggle title={t("Compact view")} hint={t("Just the download list, without the sidebar, details pane and tips")} value={s.appearance.compactView} onChange={(v) => save({ appearance: { compactView: v } })} />
           <Row title={t("Row density")} hint={t("Compact fits ~45% more rows")}>
