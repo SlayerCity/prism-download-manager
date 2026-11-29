@@ -195,7 +195,13 @@ pub async fn download(
             .map_err(|_| {
                 anyhow::anyhow!("Gallery download did not finish; no files were published")
             })?;
-        scan_and_publish(&staged, &destination, &settings.antivirus).await
+        scan_and_publish(
+            &staged,
+            &destination,
+            &settings.antivirus,
+            Duration::from_secs(300),
+        )
+        .await
     }
     #[cfg(not(target_os = "linux"))]
     bail!("Gallery downloads are blocked while Prism antivirus scanning is enabled")
@@ -225,6 +231,7 @@ async fn scan_and_publish(
     staged: &Path,
     destination: &Path,
     cfg: &crate::settings::Antivirus,
+    scan_budget: Duration,
 ) -> Result<PathBuf> {
     use crate::antivirus::{ScanResult, scan};
     use std::os::unix::fs::MetadataExt;
@@ -253,8 +260,12 @@ async fn scan_and_publish(
         !files.is_empty(),
         "gallery-dl did not find downloadable files"
     );
+    let deadline = tokio::time::Instant::now() + scan_budget;
     for file in files {
-        match scan(cfg, &file).await {
+        let result = tokio::time::timeout_at(deadline, scan(cfg, &file))
+            .await
+            .context("Gallery files were not published: antivirus scanning timed out")?;
+        match result {
             ScanResult::Clean | ScanResult::Skipped => {}
             ScanResult::Infected { .. } => {
                 bail!("Gallery files were not published: the scanner detected a threat")
@@ -412,28 +423,87 @@ mod tests {
             args: "{file}".into(),
             ..Antivirus::default()
         };
-        assert!(scan_and_publish(&staged, root.path(), &cfg).await.is_err());
+        assert!(
+            scan_and_publish(&staged, root.path(), &cfg, Duration::from_secs(10))
+                .await
+                .is_err()
+        );
         assert!(!output.exists());
         cfg.command = "/nonexistent/prism-test-scanner".into();
-        assert!(scan_and_publish(&staged, root.path(), &cfg).await.is_err());
+        assert!(
+            scan_and_publish(&staged, root.path(), &cfg, Duration::from_secs(10))
+                .await
+                .is_err()
+        );
         assert!(!output.exists());
         cfg.command = "/bin/true".into();
         std::os::unix::fs::symlink(staged.join("test.jpg"), staged.join("link")).unwrap();
-        assert!(scan_and_publish(&staged, root.path(), &cfg).await.is_err());
+        assert!(
+            scan_and_publish(&staged, root.path(), &cfg, Duration::from_secs(10))
+                .await
+                .is_err()
+        );
         fs::remove_file(staged.join("link")).await.unwrap();
         fs::hard_link(staged.join("test.jpg"), staged.join("link"))
             .await
             .unwrap();
-        assert!(scan_and_publish(&staged, root.path(), &cfg).await.is_err());
+        assert!(
+            scan_and_publish(&staged, root.path(), &cfg, Duration::from_secs(10))
+                .await
+                .is_err()
+        );
         fs::remove_file(staged.join("link")).await.unwrap();
         fs::create_dir(&output).await.unwrap();
-        assert!(scan_and_publish(&staged, root.path(), &cfg).await.is_err());
+        assert!(
+            scan_and_publish(&staged, root.path(), &cfg, Duration::from_secs(10))
+                .await
+                .is_err()
+        );
         fs::remove_dir(&output).await.unwrap();
         assert_eq!(
-            scan_and_publish(&staged, root.path(), &cfg).await.unwrap(),
+            scan_and_publish(&staged, root.path(), &cfg, Duration::from_secs(10))
+                .await
+                .unwrap(),
             output
         );
         assert_eq!(fs::read(output.join("test.jpg")).await.unwrap(), b"fixture");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn scan_timeout_and_unrepresentable_paths_keep_gallery_private() {
+        use crate::settings::{Antivirus, AntivirusKind};
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let root = tempfile::tempdir().unwrap();
+        let stage = private_stage(root.path()).unwrap();
+        let staged = stage.path().join("gallery");
+        let output = root.path().join("gallery");
+        fs::create_dir(&staged).await.unwrap();
+        let file = staged.join("file.jpg");
+        fs::write(&file, b"fixture").await.unwrap();
+        let mut cfg = Antivirus {
+            enabled: true,
+            kind: AntivirusKind::Custom,
+            command: "/bin/sh".into(),
+            args: r#"-c "exec sleep 60" scanner {file}"#.into(),
+            ..Antivirus::default()
+        };
+        let err = scan_and_publish(&staged, root.path(), &cfg, Duration::from_millis(50))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("timed out"));
+        assert!(!output.exists());
+        fs::rename(&file, staged.join(OsStr::from_bytes(b"bad\xff.jpg")))
+            .await
+            .unwrap();
+        cfg.command = "/bin/true".into();
+        cfg.args = "{file}".into();
+        let err = scan_and_publish(&staged, root.path(), &cfg, Duration::from_secs(10))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("scanning failed"));
+        assert!(!output.exists());
     }
 
     #[test]

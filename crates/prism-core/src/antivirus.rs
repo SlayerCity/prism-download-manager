@@ -139,13 +139,18 @@ pub async fn scan(cfg: &Antivirus, file: &Path) -> ScanResult {
             detail: "No antivirus scanner found".into(),
         };
     };
-    let file_str = file.to_string_lossy();
+    let Some(file_str) = file.to_str() else {
+        return ScanResult::Error {
+            detail: "Cannot pass this file path to the antivirus scanner without changing it"
+                .into(),
+        };
+    };
     let args: Vec<String> = args
         .into_iter()
-        .map(|a| a.replace("{file}", &file_str))
+        .map(|a| a.replace("{file}", file_str))
         .collect();
     let mut cmd = Command::new(&exe);
-    cmd.args(&args);
+    cmd.args(&args).kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
     match cmd.output().await {
